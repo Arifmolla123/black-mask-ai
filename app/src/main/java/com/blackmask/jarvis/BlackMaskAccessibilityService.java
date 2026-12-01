@@ -129,21 +129,25 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     clearPending();
                 }
             } else if (ACTION_LOCATION_ON.equals(pending) || ACTION_LOCATION_OFF.equals(pending)) {
-                // (v4.9.47) Location on/off WITH verification. The old
-                // code took the FIRST switch on the page when none sat
-                // near the word "location" - often a sub-toggle that was
-                // already on - then went back as if it had worked, while
-                // the master switch never flipped. Now only a switch
-                // near "location" counts, and 1.5s after the tap the real
-                // Location state is checked. If it still is not what was
-                // asked, the settings page stays open and the Chat page
-                // says so, instead of a silent false success.
+                // (v4.9.48) Location on/off WITH verification. v4.9.47
+                // only accepted a stock Switch near "location" - on this
+                // phone the toggle is a custom view, so nothing was ever
+                // found and the flow died silently. Now any checkable
+                // toggle counts, and if there is still no toggle the
+                // "Use location" row itself is tapped once (it either
+                // flips the switch or opens the Location page, where the
+                // next event finds the toggle). 2s after a tap the real
+                // Location state is checked: match -> go back; no match
+                // -> the settings page stays open and the Chat page says
+                // exactly what failed. If no toggle appears at all for
+                // 8s, Chat says the switch could not be found.
                 boolean wantOn = ACTION_LOCATION_ON.equals(pending);
                 AccessibilityNodeInfo sw = findSwitchNear(root, "location", false);
                 if (sw != null) {
                     if (sw.isCheckable() && sw.isChecked() != wantOn) {
                         sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                     }
+                    locSince = 0;
                     clearPending();
                     handler.postDelayed(() -> {
                         if (isLocationOnNow() == wantOn) {
@@ -155,7 +159,33 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                                     ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
                                     : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
                         }
-                    }, 1500);
+                    }, 2000);
+                } else {
+                    if (!locRowTapped) {
+                        AccessibilityNodeInfo row = findClickableWithSubtreeText(root, "use location", 0f);
+                        if (row != null) {
+                            locRowTapped = true;
+                            row.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            handler.postDelayed(() -> {
+                                if (isLocationOnNow() == wantOn) {
+                                    clearPending();
+                                    clearLocPanelFlag();
+                                    performGlobalAction(GLOBAL_ACTION_BACK);
+                                }
+                                // Otherwise leave the job pending: the
+                                // row tap may have opened the Location
+                                // page, where the toggle is found by the
+                                // next event.
+                            }, 2000);
+                        }
+                    }
+                    if (locSince == 0) locSince = SystemClock.uptimeMillis();
+                    else if (!locLogged && SystemClock.uptimeMillis() - locSince > 8000) {
+                        locLogged = true;
+                        clearPending();
+                        clearLocPanelFlag();
+                        logToChat("BLACK MASK", "লোকেশনের সুইচ খুঁজে পেলাম না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
+                    }
                 }
             } else if (ACTION_CAMERA_SHUTTER.equals(pending)) {
                 AccessibilityNodeInfo shutter = findByDescription(root,
@@ -321,16 +351,56 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
     }
 
-    /** Queue an auto-tap for the next matching screen (expires in 15s). */
+    /** Queue an auto-tap for the next matching screen (expires in 25s). */
     public static void setPendingAction(Context ctx, String action) {
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
         p.edit().putString("pending_auto", action).apply();
         // (v4.9.43) A new job restarts the in-app step machines.
-        if (instance != null) { instance.ytStep = 0; instance.waStep = 0; }
+        if (instance != null) {
+            instance.ytStep = 0; instance.waStep = 0;
+            instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false;
+            if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")) {
+                instance.scheduleStepTimer();
+            }
+        }
         if (pendingClearTask != null) staticHandler.removeCallbacks(pendingClearTask);
         pendingClearTask = () -> p.edit().remove("pending_auto")
                 .remove("loc_panel_open").apply();
-        staticHandler.postDelayed(pendingClearTask, 15000);
+        // (v4.9.48) 25s, not 15s: on a slow phone the settings page
+        // plus a row tap plus the toggle can take longer than 15s.
+        staticHandler.postDelayed(pendingClearTask, 25000);
+    }
+
+    // (v4.9.48) Drive the in-app steps on a timer too, not only on
+    // accessibility events: after typing, YouTube does not always fire
+    // an event, so the suggestion tap never ran and the query just sat
+    // typed. The timer re-runs the current step every 700ms until the
+    // job clears - the event path still reacts faster when it fires.
+    private Runnable stepTimer;
+    private long locSince = 0;
+    private boolean locLogged = false;
+    private boolean locRowTapped = false;
+
+    private void scheduleStepTimer() {
+        if (stepTimer != null) handler.removeCallbacks(stepTimer);
+        stepTimer = new Runnable() {
+            @Override public void run() {
+                String p = getSharedPreferences("jarvis", MODE_PRIVATE).getString("pending_auto", "");
+                if (p.isEmpty()) return;
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null) {
+                    try {
+                        if (p.startsWith(ACTION_YT_PLAY + ":")) {
+                            handleYtPlay(null, root, p.substring(ACTION_YT_PLAY.length() + 1));
+                        } else if (p.startsWith(ACTION_WA_DRAFT + ":")) {
+                            handleWaDraft(null, root, p.substring(ACTION_WA_DRAFT.length() + 1));
+                        }
+                    } catch (Exception ignored) {} finally { root.recycle(); }
+                }
+                handler.postDelayed(this, 700);
+            }
+        };
+        handler.postDelayed(stepTimer, 700);
     }
 
     /** Run a global action (screenshot, lock, home, back, notifications). */
@@ -422,8 +492,13 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo n = q.poll();
             if (n == null) continue;
             CharSequence cls = n.getClassName();
-            if (cls != null && (cls.toString().endsWith("Switch")
-                    || cls.toString().endsWith("SwitchCompat"))) {
+            // (v4.9.48) Any checkable toggle counts, not just the stock
+            // Switch classes - this phone's settings use a custom view.
+            if ((cls != null && (cls.toString().endsWith("Switch")
+                    || cls.toString().endsWith("SwitchCompat")
+                    || cls.toString().endsWith("CheckBox")
+                    || cls.toString().endsWith("ToggleButton")))
+                    || n.isCheckable()) {
                 switches.add(n);
             }
             for (int i = 0; i < n.getChildCount(); i++) {
@@ -500,7 +575,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private long stepSince = 0;
 
     private void handleYtPlay(AccessibilityEvent event, AccessibilityNodeInfo root, String query) {
-        CharSequence pkgCs = event.getPackageName();
+        // (v4.9.48) The step timer calls this with a null event - the
+        // package then comes from the window's root node.
+        CharSequence pkgCs = event != null ? event.getPackageName() : root.getPackageName();
         if (pkgCs == null || !"com.google.android.youtube".equals(pkgCs.toString())) return;
         if (!query.equals(ytQuery)) { ytQuery = query; ytStep = 0; }
         if (ytStep == 0) {
@@ -532,7 +609,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             long elapsed = SystemClock.uptimeMillis() - stepSince;
             if (elapsed < 1000) return;
             String first = ytQuery.split("\\s+")[0].toLowerCase(Locale.ENGLISH);
-            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, first, 0.15f);
+            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, first, 0.10f);
             if (hit != null) {
                 hit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 ytStep = 3;
@@ -551,7 +628,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             // row's title sits on a child line, not on the row itself.
             if (SystemClock.uptimeMillis() - stepSince < 1500) return;
             String first = ytQuery.split("\\s+")[0].toLowerCase(Locale.ENGLISH);
-            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, first, 0.25f);
+            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, first, 0.18f);
             if (hit != null) {
                 hit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 clearPending();
@@ -561,7 +638,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     }
 
     private void handleWaDraft(AccessibilityEvent event, AccessibilityNodeInfo root, String payload) {
-        CharSequence pkgCs = event.getPackageName();
+        // (v4.9.48) The step timer calls this with a null event - the
+        // package then comes from the window's root node.
+        CharSequence pkgCs = event != null ? event.getPackageName() : root.getPackageName();
         if (pkgCs == null) return;
         String pkg = pkgCs.toString();
         if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
@@ -590,7 +669,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             if (SystemClock.uptimeMillis() - stepSince < 1000) return;
             // (v4.9.47) Same as the YouTube rows: the contact name sits
             // on a child line of the clickable row, so match by subtree.
-            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, waContact, 0.15f);
+            AccessibilityNodeInfo hit = findClickableWithSubtreeText(root, waContact, 0.10f);
             if (hit != null) {
                 hit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 waStep = 3;

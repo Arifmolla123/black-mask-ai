@@ -303,6 +303,9 @@ public class CommandEngine {
             {"ফোন কোথা\u09DF", "where is my phone"},
             {"ফোন লক করো", "lock phone"},
             {"फोन लॉक करो", "lock phone"},
+            // (v4.9.48) "screen off" means lock the phone.
+            {"স্ক্রিন অফ করো", "lock phone"},
+            {"स्क्रीन बंद करो", "lock phone"},
             {"হোমে যাও", "go home"},
             {"होम जाओ", "go home"},
             {"পিছনে যাও", "go back"},
@@ -327,7 +330,7 @@ public class CommandEngine {
             {"please", ""},
             // App names - Bengali.
             {"ইউটিউব", "youtube"}, {"হো\u09DFাটসঅ্যাপ", "whatsapp"}, {"হো\u09DFাটসাপ", "whatsapp"},
-            {"ফেসবুক", "facebook"}, {"ইনস্টাগ্রাম", "instagram"}, {"ইনস্টা", "instagram"},
+            {"ফেসবুক", "facebook"}, {"ইনস্টাগ্রাম", "instagram"}, {"ইনস্টা", "instagram"}, {"ইমো", "imo"},
             {"ক্রোম", "chrome"}, {"জিমেইল", "gmail"}, {"ম্যাপস", "maps"}, {"ম্যাপ", "maps"},
             {"টেলিগ্রাম", "telegram"}, {"স্পটিফাই", "spotify"}, {"নেটফ্লিক্স", "netflix"},
             {"ক্যামেরা", "camera"}, {"গ্যালারি", "gallery"}, {"সেটিংস", "settings"},
@@ -354,7 +357,7 @@ public class CommandEngine {
             {"মানে", "meaning"}, {"কি", ""},
             // (v4.9.46) "সার্চ" was missing - "ইউটিউবে X সার্চ করো"
             // never became "search", so YouTube search fell through.
-            {"সার্চ", "search"}, {"খুঁজো", "search"}, {"খোঁজো", "search"},
+            {"সার্চ", "search"}, {"খুঁজো", "search"}, {"খোঁজো", "search"}, {"খোঁজ", "search"},
             // Command words - Hindi.
             {"खोलो", "open"}, {"खोल", "open"},
             {"समय", "time"}, {"तारीख", "date"}, {"मौसम", "weather"},
@@ -368,7 +371,7 @@ public class CommandEngine {
             {"मिनट", "minute"}, {"मिनटों", "minute"}, {"घंटा", "hour"},
             {"घंटे", "hour"}, {"सेकंड", "second"},
             {"मतलब", "meaning"}, {"क्या", ""}, {"कृपया", ""},
-            {"सर्च", "search"}, {"खोजो", "search"},
+            {"सर्च", "search"}, {"खोजो", "search"}, {"ढूंढो", "search"},
             // People - so "মাকে কল করো" finds the contact saved as "Maa".
             {"মা", "Maa"}, {"মাকে", "Maa"}, {"মাম্মি", "Mummy"}, {"বাবা", "Baba"},
             {"বাবাকে", "Baba"}, {"ভাই", "Bhai"}, {"ভাইকে", "Bhai"}, {"বোন", "Bon"},
@@ -411,7 +414,10 @@ public class CommandEngine {
             {"chalao", "play"}, {"chala", "play"}, {"pe", ""}, {"karke", ""},
             {"ekbar", ""}, {"zara", ""}, {"thoda", ""},
             // (v4.9.46) Roman "search" forms.
-            {"khojo", "search"}, {"khujo", "search"}, {"sarch", "search"},
+            {"khojo", "search"}, {"khujo", "search"}, {"sarch", "search"}, {"dhoondo", "search"},
+            // (v4.9.48) Roman "e" is the Bengali এ filler ("youtube e X
+            // search") - it is not part of the query or the app name.
+            {"e", ""},
             {"বাজাও", "play"}, {"থামাও", "pause"}, {"পরের", "next"}, {"আগের", "previous"},
             {"बजाओ", "play"}, {"रुको", "pause"}, {"अगला", "next"}, {"पिछला", "previous"},
             // Memory.
@@ -440,7 +446,7 @@ public class CommandEngine {
 
     // Apps known by package name, for fuzzy matching of misheard names.
     private static final String[] KNOWN_APP_NAMES = {"youtube", "whatsapp", "facebook", "instagram",
-            "chrome", "gmail", "maps", "play store", "telegram", "spotify", "snapchat",
+            "chrome", "gmail", "maps", "play store", "telegram", "spotify", "snapchat", "imo",
             "twitter", "x", "tiktok", "netflix", "camera", "gallery", "settings",
             "clock", "calculator"};
 
@@ -1605,7 +1611,12 @@ public class CommandEngine {
         // below. "ইউটিউবে X সার্চ করো" reaches here as
         // "youtube search X" once normalize maps সার্চ -> search.
         if (t.contains("youtube") && t.contains("search")) {
-            String q = t.replace("youtube", "").replace("search", "").replaceAll(" +", " ").trim();
+            // (v4.9.48) A trailing "on"/"off" is the filler from
+            // "সার্চ অন করো" / "search on karo" - it is not part of
+            // the query, so drop it or the search box ends up with
+            // "X on" typed in it.
+            String q = t.replace("youtube", "").replace("search", "").replaceAll(" +", " ").trim()
+                    .replaceAll("\\s+on$", "").replaceAll("\\s+off$", "").trim();
             if (!q.isEmpty()) {
                 if (playOnYouTubeApp(ctx, q, reply, lang)) return true;
                 openUrl(ctx, "https://www.youtube.com/results?search_query=" + urlEncode(q));
@@ -1659,7 +1670,30 @@ public class CommandEngine {
             }
         }
 
+        // "who made you" (v4.9.48): the free AI and Live both answer
+        // "Google made me" when asked - the model is Google's, but the
+        // app was made by Arif. Answer directly, in any language, so
+        // the question never reaches the AI at all.
+        String made = creatorReply(t, lang);
+        if (made != null) { reply.say(made); return true; }
+
         return false; // not a local command - caller should ask Gemini
+    }
+
+    /** "Who made you / who is your owner" - answered locally so the
+     * AI never says Google made the app. Null when not asked. */
+    private static String creatorReply(String t, int lang) {
+        boolean asked = t.contains("who made you") || t.contains("who created you")
+                || t.contains("who built you") || t.contains("who developed you")
+                || t.contains("who is your creator") || t.contains("who is your maker")
+                || t.contains("who made this app") || t.contains("who is your owner")
+                || t.contains("তোমাকে কে বানিয়েছে") || t.contains("তোমাকে কে বানালো")
+                || t.contains("তুমি কে বানিয়েছে") || t.contains("কে বানিয়েছে")
+                || t.contains("तुम्हें किसने बनाया") || t.contains("किसने बनाया")
+                || t.contains("tomake ke baniyeche") || t.contains("tumi ke baniyeche")
+                || t.contains("তোমার মালিক কে") || t.contains("tumhara malik kaun");
+        if (!asked) return null;
+        return loc(lang, "Arif made me.", "আমাকে Arif বানিয়েছে।", "मुझे Arif ने बनाया है।");
     }
 
     /** (v4.9.43) YouTube inside the YouTube app: open the app and let
@@ -2367,6 +2401,10 @@ public class CommandEngine {
      * wording. Returns null on failure. Blocking - call on a
      * background thread. */
     public static String aiChatReply(Context ctx, String prompt) {
+        // (v4.9.48) Same creator answer as the app chat - the raw AI
+        // prompt has no persona, so it would say Google made the app.
+        String made = creatorReply(normalizeCommand(prompt), getPreferredLang(ctx));
+        if (made != null) return made;
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
         String key = p.getString("gemini_key", "");
         String out = null;
