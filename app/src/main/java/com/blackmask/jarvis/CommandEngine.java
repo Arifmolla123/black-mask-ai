@@ -15,6 +15,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.os.PowerManager;
+import android.provider.CallLog;
 import android.hardware.camera2.CameraManager;
 import android.app.KeyguardManager;
 import android.location.Location;
@@ -306,6 +309,24 @@ public class CommandEngine {
             // (v4.9.48) "screen off" means lock the phone.
             {"স্ক্রিন অফ করো", "lock phone"},
             {"स्क्रीन बंद करो", "lock phone"},
+            // (v4.9.50) Media + missed calls + screen recording.
+            {"গান থামাও", "pause music"},
+            {"गाना रोको", "pause music"},
+            {"gaan thamau", "pause music"},
+            {"পরের গান", "next song"},
+            {"अगला गाना", "next song"},
+            {"porer gaan", "next song"},
+            {"আগের গান", "previous song"},
+            {"पिछला गाना", "previous song"},
+            {"ager gaan", "previous song"},
+            {"গান আবার চালাও", "resume music"},
+            {"কে কল করেছিল", "missed call"},
+            {"মিসড কল", "missed call"},
+            {"किसने कॉल किया", "missed call"},
+            {"স্ক্রিন রেকর্ড করো", "screen record"},
+            {"स्क्रीन रिकॉर्ड करो", "screen record"},
+            {"রেকর্ড বন্ধ করো", "stop recording"},
+            {"रिकॉर्ड बंद करो", "stop recording"},
             {"হোমে যাও", "go home"},
             {"होम जाओ", "go home"},
             {"পিছনে যাও", "go back"},
@@ -358,6 +379,12 @@ public class CommandEngine {
             // (v4.9.46) "সার্চ" was missing - "ইউটিউবে X সার্চ করো"
             // never became "search", so YouTube search fell through.
             {"সার্চ", "search"}, {"খুঁজো", "search"}, {"খোঁজো", "search"}, {"খোঁজ", "search"},
+            // (v4.9.50) Settings toggles + media words.
+            {"হটস্পট", "hotspot"}, {"हॉटस्पॉट", "hotspot"},
+            {"ডার্ক মোড", "dark mode"}, {"डार्क मोड", "dark mode"},
+            {"ব্যাটারি সেভার", "battery saver"}, {"बैटरी सेवर", "battery saver"},
+            {"ডেটা সেভার", "data saver"}, {"डेटा सेवर", "data saver"},
+            {"থামাও", "pause"}, {"थामो", "pause"}, {"रोको", "pause"}, {"roko", "pause"}, {"thamau", "pause"},
             // Command words - Hindi.
             {"खोलो", "open"}, {"खोल", "open"},
             {"समय", "time"}, {"तारीख", "date"}, {"मौसम", "weather"},
@@ -662,6 +689,17 @@ public class CommandEngine {
         String nt = normalizeCommand(text);
         String src = inputLang == 0 ? text : nt;
         String t = nt.toLowerCase(Locale.ENGLISH).trim();
+
+        // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
+        // in order. Skipped for message commands - their text may
+        // contain a connector word ("আর") that is not a step.
+        if (!t.startsWith("sms ") && !t.startsWith("text ") && !t.startsWith("whatsapp ") && !t.startsWith("message ")) {
+            String[] steps = splitMultiStep(t);
+            if (steps.length > 1) {
+                runMultiStep(ctx, steps, reply, lang);
+                return true;
+            }
+        }
 
         // World clock: "time in london" / "লন্ডনে সম\u09DF কত".
         if (t.contains("time")) {
@@ -1574,6 +1612,72 @@ public class CommandEngine {
             return true;
         }
 
+        // "pause / next song / previous song / resume" (v4.9.50): media
+        // keys to whatever app is playing - no app name needed.
+        if (t.contains("pause music") || t.equals("pause") || t.contains("pause song")) {
+            dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE);
+            reply.say(loc(lang, "Paused.", "থামিয়ে দিলাম।", "रोक दिया।"));
+            return true;
+        }
+        if (t.contains("next song")) {
+            dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT);
+            reply.say(loc(lang, "Next song.", "পরের গান চালাচ্ছি।", "अगला गाना चला रहा हूँ।"));
+            return true;
+        }
+        if (t.contains("previous song")) {
+            dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+            reply.say(loc(lang, "Previous song.", "আগের গান চালাচ্ছি।", "पिछला गाना चला रहा हूँ।"));
+            return true;
+        }
+        if (t.contains("resume music")) {
+            dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY);
+            reply.say(loc(lang, "Playing.", "চালাচ্ছি।", "चला रहा हूँ।"));
+            return true;
+        }
+
+        // "missed call / কে কল করেছিল" (v4.9.50): the last 3 missed calls.
+        if (t.contains("missed call")) {
+            if (ctx.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+                reply.say(loc(lang, "I need the call log permission - open the app once and allow it, then ask again.",
+                        "কল লগ দেখতে অনুমতি লাগবে — অ্যাপটা একবার খুলে Allow করে দাও, তারপর আবার বলো।",
+                        "कॉल लॉग देखने के लिए अनुमति चाहिए — ऐप एक बार खोलकर Allow कर दो, फिर दोबारा बोलो।"));
+                return true;
+            }
+            reply.say(missedCallsReply(ctx, lang));
+            return true;
+        }
+
+        // "screen record" (v4.9.50): Android shows its own "Start now"
+        // permission screen once - one tap there and it records.
+        if (t.contains("screen record")) {
+            if (ScreenRecordService.recording) {
+                reply.say(loc(lang, "Already recording.", "রেকর্ড আগেই চলছে।", "रिकॉर्डिंग पहले से चल रही है।"));
+                return true;
+            }
+            try {
+                Intent i = new Intent(ctx, ScreenRecordActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply.say(loc(lang, "Opening the screen recorder - tap Start now once and it records.",
+                        "স্ক্রিন রেকর্ডার খুলছি — একবার Start now চাপলেই রেকর্ড শুরু হবে।",
+                        "स्क्रीन रिकॉर्डर खोल रहा हूँ — एक बार Start now दबाते ही रिकॉर्डिंग शुरू होगी।"));
+            } catch (Exception e) {
+                reply.say(loc(lang, "Could not open the screen recorder.", "স্ক্রিন রেকর্ডার খুলতে পারলাম না।", "स्क्रीन रिकॉर्डर नहीं खुल पाया।"));
+            }
+            return true;
+        }
+        if (t.contains("stop recording")) {
+            if (ScreenRecordService.recording) {
+                ctx.stopService(new Intent(ctx, ScreenRecordService.class));
+                reply.say(loc(lang, "Recording stopped - saved in Movies, BlackMask folder.",
+                        "রেকর্ড বন্ধ হলো — Movies-এর BlackMask ফোল্ডারে সেভ হয়েছে।",
+                        "रिकॉर्डिंग रुक गई — Movies के BlackMask फोल्डर में सेव हो गई है।"));
+            } else {
+                reply.say(loc(lang, "Nothing is recording right now.", "এখন কিছু রেকর্ড হচ্ছে না।", "अभी कुछ रिकॉर्ड नहीं हो रहा है।"));
+            }
+            return true;
+        }
+
         // "open <app name>" / "play <song> on youtube" / "search <query>"
         if (t.startsWith("open ")) {
             String name = src.substring(5).trim();
@@ -1662,6 +1766,68 @@ public class CommandEngine {
             return true;
         }
 
+        // Settings switches (v4.9.50): hotspot / dark mode / battery
+        // saver / data saver. Android gives no direct toggle for these,
+        // so the app opens the right settings page and auto-tap flips
+        // the switch - the same verified flow as location (tap, 2s
+        // check, gesture fallback, Chat line on failure).
+        if (t.equals("hotspot on") || t.equals("turn hotspot on")) {
+            if (openSettingsSwitch(ctx, "hotspot", true, "hotspot",
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? Settings.Panel.ACTION_INTERNET : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning hotspot on.", "হটস্পট চালু করছি।", "हॉटस्पॉट चालू कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("hotspot off") || t.equals("turn hotspot off")) {
+            if (openSettingsSwitch(ctx, "hotspot", false, "hotspot",
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? Settings.Panel.ACTION_INTERNET : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning hotspot off.", "হটস্পট বন্ধ করছি।", "हॉटस्पॉट बंद कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("dark mode on") || t.equals("turn dark mode on")) {
+            if (isDarkModeOn(ctx)) { reply.say(loc(lang, "Dark mode is already on.", "ডার্ক মোড আগেই চালু আছে।", "डार्क मोड पहले से चालू है।")); return true; }
+            if (openSettingsSwitch(ctx, "dark", true, "dark", Settings.ACTION_DISPLAY_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning dark mode on.", "ডার্ক মোড চালু করছি।", "डार्क मोड चालू कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("dark mode off") || t.equals("turn dark mode off")) {
+            if (!isDarkModeOn(ctx)) { reply.say(loc(lang, "Dark mode is already off.", "ডার্ক মোড আগেই বন্ধ আছে।", "डार्क मोड पहले से बंद है।")); return true; }
+            if (openSettingsSwitch(ctx, "dark", false, "dark", Settings.ACTION_DISPLAY_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning dark mode off.", "ডার্ক মোড বন্ধ করছি।", "डार्क मोड बंद कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("battery saver on") || t.equals("turn battery saver on")) {
+            if (isBatterySaverOn(ctx)) { reply.say(loc(lang, "Battery saver is already on.", "ব্যাটারি সেভার আগেই চালু আছে।", "बैटरी सेवर पहले से चालू है।")); return true; }
+            if (openSettingsSwitch(ctx, "battery saver", true, "battery", Settings.ACTION_BATTERY_SAVER_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning battery saver on.", "ব্যাটারি সেভার চালু করছি।", "बैटरी सेवर चालू कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("battery saver off") || t.equals("turn battery saver off")) {
+            if (!isBatterySaverOn(ctx)) { reply.say(loc(lang, "Battery saver is already off.", "ব্যাটারি সেভার আগেই বন্ধ আছে।", "बैटरी सेवर पहले से बंद है।")); return true; }
+            if (openSettingsSwitch(ctx, "battery saver", false, "battery", Settings.ACTION_BATTERY_SAVER_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning battery saver off.", "ব্যাটারি সেভার বন্ধ করছি।", "बैटरी सेवर बंद कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("data saver on") || t.equals("turn data saver on")) {
+            if (isDataSaverOn(ctx)) { reply.say(loc(lang, "Data saver is already on.", "ডেটা সেভার আগেই চালু আছে।", "डेटा सेवर पहले से चालू है।")); return true; }
+            if (openSettingsSwitch(ctx, "data saver", true, "data", Settings.ACTION_DATA_SAVER_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning data saver on.", "ডেটা সেভার চালু করছি।", "डेटा सेवर चालू कर रहा हूँ।"));
+            }
+            return true;
+        }
+        if (t.equals("data saver off") || t.equals("turn data saver off")) {
+            if (!isDataSaverOn(ctx)) { reply.say(loc(lang, "Data saver is already off.", "ডেটা সেভার আগেই বন্ধ আছে।", "डेटा सेवर पहले से बंद है।")); return true; }
+            if (openSettingsSwitch(ctx, "data saver", false, "data", Settings.ACTION_DATA_SAVER_SETTINGS, reply, lang)) {
+                reply.say(loc(lang, "Turning data saver off.", "ডেটা সেভার বন্ধ করছি।", "डेटा सेवर बंद कर रहा हूँ।"));
+            }
+            return true;
+        }
+
         // "youtube" / "ইউটিউব" on its own - the intent is to open it.
         for (String app : KNOWN_APP_NAMES) {
             if (t.contains(app) && openApp(ctx, app)) {
@@ -1694,6 +1860,127 @@ public class CommandEngine {
                 || t.contains("তোমার মালিক কে") || t.contains("tumhara malik kaun");
         if (!asked) return null;
         return loc(lang, "Arif made me.", "আমাকে Arif বানিয়েছে।", "मुझे Arif ने बनाया है।");
+    }
+
+    /** "A তারপর B" (v4.9.50): split a multi-step command into its parts. */
+    private static String[] splitMultiStep(String t) {
+        String[] connectors = {" তারপর ", " তার পরে ", " then ", " and then ", " after that ", " फिर ", " और ", " এবং ", " আর "};
+        for (String c : connectors) {
+            int idx = t.indexOf(c);
+            if (idx > 0 && idx + c.length() < t.length()) {
+                String first = t.substring(0, idx).trim();
+                String rest = t.substring(idx + c.length()).trim();
+                if (first.length() >= 2 && rest.length() >= 2) {
+                    String[] tail = splitMultiStep(rest);
+                    String[] out = new String[1 + tail.length];
+                    out[0] = first;
+                    System.arraycopy(tail, 0, out, 1, tail.length);
+                    return out;
+                }
+            }
+        }
+        return new String[]{t};
+    }
+
+    /** Run multi-step parts in order. The 1.2s pause lets a settings
+     * panel open (and its switch flip) before the next step runs -
+     * without it the next app would open on top and the tap would be
+     * lost. Runs on the caller's thread, so a 3-step command pauses
+     * the UI for ~2.4s at most. */
+    private static void runMultiStep(Context ctx, String[] steps, Reply reply, int lang) {
+        int n = Math.min(steps.length, 3);
+        for (int i = 0; i < n; i++) {
+            if (i > 0) { try { Thread.sleep(1200); } catch (InterruptedException ignored) {} }
+            if (!handle(ctx, steps[i], reply)) {
+                reply.say(loc(lang, "I could not do: " + steps[i],
+                        "এটা করতে পারলাম না: " + steps[i],
+                        "मैं यह नहीं कर पाया: " + steps[i]));
+            }
+        }
+    }
+
+    /** Send a media key (pause / next / previous / play) to whatever
+     * app is playing. */
+    private static void dispatchMediaKey(Context ctx, int code) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        } catch (Exception ignored) {}
+    }
+
+    /** The last 3 missed calls, "Name — 2:30 PM" style. */
+    private static String missedCallsReply(Context ctx, int lang) {
+        Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                    new String[]{CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE},
+                    CallLog.Calls.TYPE + "=" + CallLog.Calls.MISSED_TYPE, null,
+                    CallLog.Calls.DATE + " DESC");
+            if (c == null || !c.moveToFirst()) {
+                return loc(lang, "No missed calls.", "কোনো মিসড কল নেই।", "कोई मिस्ड कॉल नहीं है।");
+            }
+            StringBuilder sb = new StringBuilder();
+            SimpleDateFormat fmt = new SimpleDateFormat("h:mm a", Locale.getDefault());
+            int n = 0;
+            do {
+                String name = c.getString(0);
+                String num = c.getString(1);
+                long d = c.getLong(2);
+                String who = (name != null && !name.isEmpty()) ? name : num;
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(who).append(" — ").append(fmt.format(new java.util.Date(d)));
+                n++;
+            } while (c.moveToNext() && n < 3);
+            return loc(lang, "Missed calls: " + sb, "মিসড কল: " + sb, "मिस्ड कॉल: " + sb);
+        } catch (Exception e) {
+            return loc(lang, "Could not read the call log.", "কল লগ পড়তে পারলাম না।", "कॉल लॉग नहीं पढ़ पाया।");
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    private static boolean isDarkModeOn(Context ctx) {
+        try {
+            return (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Exception e) { return false; }
+    }
+
+    private static boolean isBatterySaverOn(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isPowerSaveMode();
+        } catch (Exception e) { return false; }
+    }
+
+    private static boolean isDataSaverOn(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            return cm != null && cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Open a settings page and let auto-tap flip its switch (v4.9.50).
+     * kind: hotspot|dark|battery|data - the service verifies the result
+     * (hotspot cannot be read back, so its verify trusts the tap).
+     * Returns false when auto-tap is off (the warning is said here). */
+    private static boolean openSettingsSwitch(Context ctx, String needle, boolean wantOn, String kind, String settingsAction, Reply reply, int lang) {
+        if (!BlackMaskAccessibilityService.isEnabled(ctx)) {
+            reply.say(loc(lang, "Auto-tap is off. Turn it on in Settings, Accessibility, then say it again.",
+                    "অটো-ট্যাপ বন্ধ আছে। Settings → Accessibility থেকে চালু করে আবার বলো।",
+                    "ऑटो-टैप बंद है। Settings → Accessibility से चालू करके फिर बोलो।"));
+            return false;
+        }
+        BlackMaskAccessibilityService.setPendingAction(ctx,
+                BlackMaskAccessibilityService.ACTION_SETTINGS_SWITCH + ":" + needle + "|" + (wantOn ? "on" : "off") + "|" + kind);
+        try {
+            Intent i = new Intent(settingsAction);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception ignored) {}
+        return true;
     }
 
     /** (v4.9.43) YouTube inside the YouTube app: open the app and let
@@ -2419,7 +2706,7 @@ public class CommandEngine {
     private static String intentPrompt(String heard) {
         return "You turn a spoken request into one app command. Reply with ONLY JSON like {\"cmd\": \"open youtube\"} or {\"cmd\": \"\"} if it is not an action. "
                 + "The text may have speech-recognition errors; correct them from context. "
-                + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; call <name>; whatsapp <name> <message>; sms <name> <message>; "
+                + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
                 + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>. "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "

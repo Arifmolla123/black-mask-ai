@@ -846,6 +846,8 @@ public class MainActivity extends Activity {
             need.add(Manifest.permission.RECORD_AUDIO);
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.READ_CONTACTS);
+        if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.READ_CALL_LOG);
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.CALL_PHONE);
         if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED)

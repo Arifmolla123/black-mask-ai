@@ -5,10 +5,13 @@ import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.net.ConnectivityManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -43,6 +46,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     public static final String ACTION_CAMERA_SHUTTER = "camera_shutter";
     public static final String ACTION_LOCATION_ON = "location_on";
     public static final String ACTION_LOCATION_OFF = "location_off"; // v4.9.46
+    public static final String ACTION_SETTINGS_SWITCH = "settings_switch"; // v4.9.50
     // In-app actions (v4.9.43): payload after the colon - a YouTube
     // search ("yt_play:<query>") or a WhatsApp draft
     // ("wa_draft:<contact>\u001f<message>"). The draft only types the
@@ -217,6 +221,68 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                                 : "লোকেশনের সুইচ খুঁজে পেলাম না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
                     }
                 }
+            } else if (pending.startsWith(ACTION_SETTINGS_SWITCH + ":")) {
+                // (v4.9.50) Generic settings switch: hotspot / dark mode /
+                // battery saver / data saver. Payload: needle|on|kind.
+                // Same fallbacks as location - checkable toggle, else a
+                // finger tap at the row's right edge - and the same 2s
+                // verify. Hotspot cannot be read back, so its verify
+                // trusts the tap.
+                String[] p = pending.substring(ACTION_SETTINGS_SWITCH.length() + 1).split("\\|");
+                if (p.length >= 3) {
+                    String needle = p[0];
+                    boolean wantOn = "on".equals(p[1]);
+                    String kind = p[2];
+                    AccessibilityNodeInfo sw = findSwitchNear(root, needle, false);
+                    if (sw != null) {
+                        final Rect swRect = new Rect();
+                        sw.getBoundsInScreen(swRect);
+                        final boolean clicked = sw.isCheckable() && sw.isChecked() != wantOn;
+                        if (clicked) sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        ssSince = 0;
+                        clearPending();
+                        handler.postDelayed(() -> {
+                            if (verifySwitch(kind, wantOn)) {
+                                performGlobalAction(GLOBAL_ACTION_BACK);
+                            } else if (clicked && !ssGestureTried) {
+                                ssGestureTried = true;
+                                tapAt(swRect.centerX(), swRect.centerY());
+                                handler.postDelayed(() -> {
+                                    if (verifySwitch(kind, wantOn)) {
+                                        performGlobalAction(GLOBAL_ACTION_BACK);
+                                    } else {
+                                        logToChat("BLACK MASK", switchFailText(kind, wantOn));
+                                    }
+                                }, 2000);
+                            } else {
+                                logToChat("BLACK MASK", switchFailText(kind, wantOn));
+                            }
+                        }, 2000);
+                    } else {
+                        if (!ssRowTapped) {
+                            AccessibilityNodeInfo row = findClickableWithSubtreeText(root, needle, 0f);
+                            if (row != null) {
+                                ssRowTapped = true;
+                                Rect r = new Rect();
+                                row.getBoundsInScreen(r);
+                                float density = getResources().getDisplayMetrics().density;
+                                tapAt(r.right - 48 * density, r.centerY());
+                                handler.postDelayed(() -> {
+                                    if (verifySwitch(kind, wantOn)) {
+                                        clearPending();
+                                        performGlobalAction(GLOBAL_ACTION_BACK);
+                                    }
+                                }, 2000);
+                            }
+                        }
+                        if (ssSince == 0) ssSince = SystemClock.uptimeMillis();
+                        else if (!ssLogged && SystemClock.uptimeMillis() - ssSince > 8000) {
+                            ssLogged = true;
+                            clearPending();
+                            logToChat("BLACK MASK", switchFailText(kind, wantOn));
+                        }
+                    }
+                }
             } else if (ACTION_CAMERA_SHUTTER.equals(pending)) {
                 AccessibilityNodeInfo shutter = findByDescription(root,
                         "shutter", "capture", "take photo", "take picture");
@@ -389,6 +455,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         if (instance != null) {
             instance.ytStep = 0; instance.waStep = 0;
             instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false; instance.locGestureTried = false;
+            instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")) {
                 instance.scheduleStepTimer();
             }
@@ -411,6 +478,11 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private boolean locLogged = false;
     private boolean locRowTapped = false;
     private boolean locGestureTried = false;
+    // (v4.9.50) Same per-job state for a generic settings switch.
+    private long ssSince = 0;
+    private boolean ssLogged = false;
+    private boolean ssRowTapped = false;
+    private boolean ssGestureTried = false;
 
     private void scheduleStepTimer() {
         if (stepTimer != null) handler.removeCallbacks(stepTimer);
@@ -825,6 +897,37 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     }
 
     /** Tap near the bottom-center of the screen (camera shutter position). */
+    /** Check a settings switch really flipped (v4.9.50). Hotspot cannot
+     * be read back, so its verify trusts the tap. */
+    private boolean verifySwitch(String kind, boolean wantOn) {
+        try {
+            switch (kind) {
+                case "dark": {
+                    int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                    return (night == Configuration.UI_MODE_NIGHT_YES) == wantOn;
+                }
+                case "battery": {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    return pm != null && pm.isPowerSaveMode() == wantOn;
+                }
+                case "data": {
+                    ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                    return cm != null && (cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) == wantOn;
+                }
+                default: return true;
+            }
+        } catch (Exception e) { return false; }
+    }
+
+    private String switchFailText(String kind, boolean wantOn) {
+        String what = "hotspot".equals(kind) ? "হটস্পট"
+                : "dark".equals(kind) ? "ডার্ক মোড"
+                : "battery".equals(kind) ? "ব্যাটারি সেভার" : "ডেটা সেভার";
+        return what + (wantOn
+                ? " চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
+                : " বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
+    }
+
     /** Tap a screen point (for custom switches that ignore ACTION_CLICK). */
     private void tapAt(float x, float y) {
         try {
