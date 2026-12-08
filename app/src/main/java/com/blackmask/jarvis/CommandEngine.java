@@ -1773,14 +1773,14 @@ public class CommandEngine {
         // check, gesture fallback, Chat line on failure).
         if (t.equals("hotspot on") || t.equals("turn hotspot on")) {
             if (openSettingsSwitch(ctx, "hotspot", true, "hotspot",
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? Settings.Panel.ACTION_INTERNET : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? "android.settings.panel.action.INTERNET" : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
                 reply.say(loc(lang, "Turning hotspot on.", "হটস্পট চালু করছি।", "हॉटस्पॉट चालू कर रहा हूँ।"));
             }
             return true;
         }
         if (t.equals("hotspot off") || t.equals("turn hotspot off")) {
             if (openSettingsSwitch(ctx, "hotspot", false, "hotspot",
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? Settings.Panel.ACTION_INTERNET : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? "android.settings.panel.action.INTERNET" : Settings.ACTION_WIRELESS_SETTINGS, reply, lang)) {
                 reply.say(loc(lang, "Turning hotspot off.", "হটস্পট বন্ধ করছি।", "हॉटस्पॉट बंद कर रहा हूँ।"));
             }
             return true;
@@ -1815,14 +1815,14 @@ public class CommandEngine {
         }
         if (t.equals("data saver on") || t.equals("turn data saver on")) {
             if (isDataSaverOn(ctx)) { reply.say(loc(lang, "Data saver is already on.", "ডেটা সেভার আগেই চালু আছে।", "डेटा सेवर पहले से चालू है।")); return true; }
-            if (openSettingsSwitch(ctx, "data saver", true, "data", Settings.ACTION_DATA_SAVER_SETTINGS, reply, lang)) {
+            if (openSettingsSwitch(ctx, "data saver", true, "data", "android.settings.DATA_SAVER_SETTINGS", reply, lang)) {
                 reply.say(loc(lang, "Turning data saver on.", "ডেটা সেভার চালু করছি।", "डेटा सेवर चालू कर रहा हूँ।"));
             }
             return true;
         }
         if (t.equals("data saver off") || t.equals("turn data saver off")) {
             if (!isDataSaverOn(ctx)) { reply.say(loc(lang, "Data saver is already off.", "ডেটা সেভার আগেই বন্ধ আছে।", "डेटा सेवर पहले से बंद है।")); return true; }
-            if (openSettingsSwitch(ctx, "data saver", false, "data", Settings.ACTION_DATA_SAVER_SETTINGS, reply, lang)) {
+            if (openSettingsSwitch(ctx, "data saver", false, "data", "android.settings.DATA_SAVER_SETTINGS", reply, lang)) {
                 reply.say(loc(lang, "Turning data saver off.", "ডেটা সেভার বন্ধ করছি।", "डेटा सेवर बंद कर रहा हूँ।"));
             }
             return true;
