@@ -333,6 +333,18 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
      * and anti-theft is on, close it and show the PIN gate instead.
      * Best effort: the exact window varies by phone model, so the user
      * must test it once on their own phone. */
+    /** Words the power menu's "Power off" button can say, in the phone's
+     * own language (v4.9.52). The old English-only check never fired on
+     * Bengali/Hindi phones, so the gate never appeared there. */
+    private static final String[] POWER_OFF_WORDS = {
+            "power off", "switch off", "shut down",
+            "পাওয়ার অফ", "पावर ऑफ"};
+
+    private boolean hasPowerOffText(AccessibilityNodeInfo root) {
+        for (String w : POWER_OFF_WORDS) if (subtreeHasText(root, w)) return true;
+        return false;
+    }
+
     private void checkPowerMenu(AccessibilityEvent event) {
         try {
             SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
@@ -345,7 +357,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
             try {
-                if (!subtreeHasText(root, "power off")) return;
+                if (!hasPowerOffText(root)) return;
             } finally {
                 root.recycle();
             }

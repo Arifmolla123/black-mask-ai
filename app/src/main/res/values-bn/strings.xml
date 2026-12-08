@@ -19,6 +19,7 @@
     <string name="antitheft_pin_wrong">PIN ৪-৮ সংখ্যার হতে হবে</string>
     <string name="antitheft_set_lock">Screen lock সেট করো</string>
     <string name="antitheft_set_pin">PIN সেট করো</string>
+    <string name="antitheft_check">অ্যান্টি-থেফট চেক করো</string>
     <string name="antitheft_status_off">চুরি-রোধ: বন্ধ</string>
     <string name="antitheft_status_on">চুরি-রোধ: চালু</string>
     <string name="antitheft_title">চুরি-রোধ  •  পাওয়ার-অফ PIN</string>
@@ -80,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.51</string>
+    <string name="footer">Black Mask AI  •  v4.9.52</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>

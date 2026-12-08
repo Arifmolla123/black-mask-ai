@@ -78,6 +78,11 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Anti-theft check page (v4.9.52). -->
+        <activity
+            android:name=".AntiTheftCheckActivity"
+            android:exported="false" />
+
         <service
             android:name=".ScreenRecordService"
             android:exported="false"

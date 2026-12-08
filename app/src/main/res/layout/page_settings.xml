@@ -652,6 +652,15 @@
                 android:textColor="#FF2A3C"
                 android:textStyle="bold" />
 
+            <Button
+                android:id="@+id/antitheftCheckBtn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/btn_dark"
+                android:text="@string/antitheft_check"
+                android:textColor="#FF2A3C"
+                android:textStyle="bold" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

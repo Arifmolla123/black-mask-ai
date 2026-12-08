@@ -345,6 +345,11 @@ public class MainActivity extends Activity {
         });
         Button pinBtn = findViewById(R.id.antitheftPinBtn);
         pinBtn.setOnClickListener(v -> showPinDialog());
+
+        Button theftCheckBtn = findViewById(R.id.antitheftCheckBtn);
+        theftCheckBtn.setOnClickListener(v -> {
+            try { startActivity(new Intent(this, AntiTheftCheckActivity.class)); } catch (Exception ignored) {}
+        });
         setupSosPicker(R.id.antitheftPick, REQ_THEFT);
         refreshAntiTheftLabels();
         // No secure screen lock? The lock screen is only a swipe screen
