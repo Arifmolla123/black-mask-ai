@@ -327,6 +327,18 @@ public class CommandEngine {
             {"स्क्रीन रिकॉर्ड करो", "screen record"},
             {"রেকর্ড বন্ধ করো", "stop recording"},
             {"रिकॉर्ड बंद करो", "stop recording"},
+            // (v4.9.51) Context follow-ups - "ওটাকে কল করো", "আর পরেরটা?".
+            {"ওকে কল করো", "call it"},
+            {"ওকে মেসেজ পাঠাও", "him whatsapp"},
+            {"ओके कॉल करो", "call it"},
+            {"পরেরটা", "next one"},
+            {"আগেরটা", "previous one"},
+            {"ওই গানটা আবার চালাও", "play it again"},
+            {"আবার চালাও", "play it again"},
+            {"ওটা খোলো", "open it"},
+            {"ওটা আবার দেখাও", "search it again"},
+            {"আর পরেরটা", "next one"},
+            {"আর আগেরটা", "previous one"},
             {"হোমে যাও", "go home"},
             {"होम जाओ", "go home"},
             {"পিছনে যাও", "go back"},
@@ -385,6 +397,11 @@ public class CommandEngine {
             {"ব্যাটারি সেভার", "battery saver"}, {"बैटरी सेवर", "battery saver"},
             {"ডেটা সেভার", "data saver"}, {"डेटा सेवर", "data saver"},
             {"থামাও", "pause"}, {"थामो", "pause"}, {"रोको", "pause"}, {"roko", "pause"}, {"thamau", "pause"},
+            // (v4.9.51) Pronouns for context follow-ups ("ওটাকে কল করো").
+            // Bare Bengali "ওকে" is left out - it also means "OK".
+            {"ওটাকে", "it"}, {"ওনাকে", "him"}, {"তাকে", "him"}, {"এটাকে", "it"}, {"ওইটাকে", "it"},
+            {"उसे", "him"}, {"उसको", "him"}, {"इसे", "it"},
+            {"otake", "it"}, {"oke", "it"}, {"onake", "him"}, {"usko", "him"}, {"ise", "it"},
             // Command words - Hindi.
             {"खोलो", "open"}, {"खोल", "open"},
             {"समय", "time"}, {"तारीख", "date"}, {"मौसम", "weather"},
@@ -597,6 +614,9 @@ public class CommandEngine {
         // "Wi-Fi" -> "wifi": a hyphen broke every contains() check, so
         // "Wi-Fi on" fell through to the AI instead of the WiFi branch.
         s = s.replace("-", "");
+        // (v4.9.51) "আর পরেরটা?" - punctuation breaks whole-word phrase
+        // matches, so drop it before matching.
+        s = s.replaceAll("[?!।,]", " ");
         // Phrases first (multi-word), then single words. Space padding keeps
         // the matches whole-word only, in any script.
         for (String[] p : NORMALIZE_PHRASES) s = s.replace(" " + p[0] + " ", " " + p[1] + " ");
@@ -699,6 +719,14 @@ public class CommandEngine {
                 runMultiStep(ctx, steps, reply, lang);
                 return true;
             }
+        }
+
+        // Context follow-ups (v4.9.51): "ওটাকে কল করো" / "আর পরেরটা?" -
+        // resolve a pronoun to the last contact, song, app or search,
+        // then run the full command.
+        String resolved = resolveContext(ctx, t);
+        if (resolved != null && !resolved.equals(t)) {
+            return handle(ctx, resolved, reply);
         }
 
         // World clock: "time in london" / "লন্ডনে সম\u09DF কত".
@@ -1529,6 +1557,7 @@ public class CommandEngine {
             String name = src.substring(5).trim();
             String number = findContactNumber(ctx, name);
             if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
+            saveContext(ctx, "contact", name);
             String dial = dialNumber(number);
             if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
                 try {
@@ -1562,6 +1591,7 @@ public class CommandEngine {
             if (sp < 0) { reply.say("Tell me the name and the message, like: whatsapp Rahul I am coming likho."); return true; }
             String name = rest.substring(0, sp).trim();
             String message = rest.substring(sp + 1).trim();
+            saveContext(ctx, "contact", name);
             if (BlackMaskAccessibilityService.isEnabled(ctx) && openApp(ctx, "whatsapp")) {
                 BlackMaskAccessibilityService.setPendingAction(ctx,
                         BlackMaskAccessibilityService.ACTION_WA_DRAFT + ":" + name + "\u001f" + message);
@@ -1574,9 +1604,26 @@ public class CommandEngine {
         if (t.startsWith("whatsapp ") || t.startsWith("message ")) {
             String rest = src.substring(src.indexOf(' ') + 1).trim();
             int sp = rest.indexOf(' ');
-            if (sp < 0) { reply.say("Tell me the name and the message, like: whatsapp Rahul I am coming."); return true; }
+            if (sp < 0) {
+                // Name only ("whatsapp Maa", or a follow-up like
+                // "ওনাকে মেসেজ পাঠাও") - open that person's chat.
+                String name = rest.trim();
+                String number = findContactNumber(ctx, name);
+                if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
+                saveContext(ctx, "contact", name);
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + number));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                    reply.say("Opening WhatsApp to " + name + ".");
+                } catch (Exception e) {
+                    reply.say("Could not open WhatsApp.");
+                }
+                return true;
+            }
             String name = rest.substring(0, sp).trim();
             String message = rest.substring(sp + 1).trim();
+            saveContext(ctx, "contact", name);
             String number = findContactNumber(ctx, name);
             if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
             try {
@@ -1600,6 +1647,7 @@ public class CommandEngine {
             String message = rest.substring(sp + 1).trim();
             String number = findContactNumber(ctx, name);
             if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
+            saveContext(ctx, "contact", name);
             try {
                 Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number));
                 i.putExtra("sms_body", message);
@@ -1682,12 +1730,14 @@ public class CommandEngine {
         if (t.startsWith("open ")) {
             String name = src.substring(5).trim();
             if (openApp(ctx, name)) {
+                saveContext(ctx, "app", name);
                 reply.say(loc(lang, "Opening " + name + ".", name + " খুলছি।", name + " खोल रहा हूँ।"));
                 return true;
             }
             // Extra words around the app name ("আমার ফোনে ইউটিউব খুলে দাও") - try each word.
             for (String w : name.split("\\s+")) {
                 if (openApp(ctx, w)) {
+                    saveContext(ctx, "app", w);
                     reply.say(loc(lang, "Opening " + w + ".", w + " খুলছি।", w + " खोल रहा हूँ।"));
                     return true;
                 }
@@ -1705,6 +1755,7 @@ public class CommandEngine {
             // (v4.9.43) "youtube"/"ইউটিউবে" left over from a verb-final
             // sentence ("ইউটিউবে গান চালাও") is not part of the song.
             q = q.replace("ইউটিউবে", "").replace("youtube", "").replaceAll(" +", " ").trim();
+            if (!q.isEmpty()) saveContext(ctx, "song", q);
             if (playOnYouTubeApp(ctx, q, reply, lang)) return true;
             openUrl(ctx, "https://www.youtube.com/results?search_query=" + urlEncode(q));
             reply.say("Playing " + q + " on YouTube.");
@@ -1722,6 +1773,8 @@ public class CommandEngine {
             String q = t.replace("youtube", "").replace("search", "").replaceAll(" +", " ").trim()
                     .replaceAll("\\s+on$", "").replaceAll("\\s+off$", "").trim();
             if (!q.isEmpty()) {
+                saveContext(ctx, "song", q);
+                saveContext(ctx, "search", q);
                 if (playOnYouTubeApp(ctx, q, reply, lang)) return true;
                 openUrl(ctx, "https://www.youtube.com/results?search_query=" + urlEncode(q));
                 reply.say("Searching YouTube for " + q + ".");
@@ -1730,6 +1783,7 @@ public class CommandEngine {
         }
         if (t.startsWith("search ")) {
             String q = src.substring(7).trim();
+            if (!q.isEmpty()) saveContext(ctx, "search", q);
             openUrl(ctx, "https://www.google.com/search?q=" + urlEncode(q));
             reply.say("Searching for " + q + ".");
             return true;
@@ -1831,6 +1885,7 @@ public class CommandEngine {
         // "youtube" / "ইউটিউব" on its own - the intent is to open it.
         for (String app : KNOWN_APP_NAMES) {
             if (t.contains(app) && openApp(ctx, app)) {
+                saveContext(ctx, "app", app);
                 reply.say(loc(lang, "Opening " + app + ".", app + " খুলছি।", app + " खोल रहा हूँ।"));
                 return true;
             }
@@ -1860,6 +1915,56 @@ public class CommandEngine {
                 || t.contains("তোমার মালিক কে") || t.contains("tumhara malik kaun");
         if (!asked) return null;
         return loc(lang, "Arif made me.", "আমাকে Arif বানিয়েছে।", "मुझे Arif ने बनाया है।");
+    }
+
+    /** Remember the last thing done, so a follow-up pronoun ("ওটাকে",
+     * "পরেরটা") means that thing (v4.9.51). Kept in SharedPreferences
+     * so it survives the app being closed. */
+    private static void saveContext(Context ctx, String key, String value) {
+        try {
+            ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit().putString(key, value).apply();
+        } catch (Exception ignored) {}
+    }
+
+    /** Turn a follow-up ("ওটাকে কল করো", "আর পরেরটা?") into the full
+     * command it means, or null when it is not a follow-up. The
+     * caller runs the returned command through handle() again. */
+    private static String resolveContext(Context ctx, String t) {
+        String s = t.replaceFirst("^(আর|and|ar) ", "");
+        SharedPreferences cp = ctx.getSharedPreferences("context", Context.MODE_PRIVATE);
+        String lastContact = cp.getString("contact", "");
+        String lastSong = cp.getString("song", "");
+        String lastApp = cp.getString("app", "");
+        String lastSearch = cp.getString("search", "");
+        // "ওটাকে কল করো" -> call the last contact.
+        if ((s.equals("call it") || s.equals("call him") || s.equals("call that") || s.equals("call this")) && !lastContact.isEmpty()) {
+            return "call " + lastContact;
+        }
+        // "ওনাকে মেসেজ পাঠাও" -> open WhatsApp with the last contact.
+        if ((s.equals("him whatsapp") || s.equals("it whatsapp") || s.equals("whatsapp him") || s.equals("whatsapp it")
+                || s.equals("message him") || s.equals("message it") || s.equals("sms him")) && !lastContact.isEmpty()) {
+            return "whatsapp " + lastContact;
+        }
+        // "ওনাকে বলো আমি আসছি" -> the message goes to the last contact.
+        if (!lastContact.isEmpty() && (s.startsWith("whatsapp him ") || s.startsWith("sms him ") || s.startsWith("message him "))) {
+            return s.replaceFirst("him ", lastContact + " ");
+        }
+        // "ওই গানটা আবার চালাও" -> play the last song again.
+        if ((s.equals("play it again") || s.equals("play that again") || s.equals("play it")) && !lastSong.isEmpty()) {
+            return "play " + lastSong + " on youtube";
+        }
+        // "পরেরটা" / "আগেরটা" -> next / previous song.
+        if (s.equals("next one") || s.equals("next that")) return "next song";
+        if (s.equals("previous one") || s.equals("previous that")) return "previous song";
+        // "ওটা খোলো" -> open the last app again.
+        if ((s.equals("open it") || s.equals("open that")) && !lastApp.isEmpty()) {
+            return "open " + lastApp;
+        }
+        // "ওটা আবার দেখাও" -> search the last thing again.
+        if ((s.equals("search it again") || s.equals("search that again")) && !lastSearch.isEmpty()) {
+            return "search " + lastSearch;
+        }
+        return null;
     }
 
     /** "A তারপর B" (v4.9.50): split a multi-step command into its parts. */
@@ -1924,15 +2029,19 @@ public class CommandEngine {
             StringBuilder sb = new StringBuilder();
             SimpleDateFormat fmt = new SimpleDateFormat("h:mm a", Locale.getDefault());
             int n = 0;
+            String firstWho = null;
             do {
                 String name = c.getString(0);
                 String num = c.getString(1);
                 long d = c.getLong(2);
                 String who = (name != null && !name.isEmpty()) ? name : num;
+                if (firstWho == null) firstWho = who;
                 if (sb.length() > 0) sb.append(", ");
                 sb.append(who).append(" — ").append(fmt.format(new java.util.Date(d)));
                 n++;
             } while (c.moveToNext() && n < 3);
+            // The latest missed caller is who "ওটাকে কল করো" means next.
+            if (firstWho != null) saveContext(ctx, "contact", firstWho);
             return loc(lang, "Missed calls: " + sb, "মিসড কল: " + sb, "मिस्ड कॉल: " + sb);
         } catch (Exception e) {
             return loc(lang, "Could not read the call log.", "কল লগ পড়তে পারলাম না।", "कॉल लॉग नहीं पढ़ पाया।");
