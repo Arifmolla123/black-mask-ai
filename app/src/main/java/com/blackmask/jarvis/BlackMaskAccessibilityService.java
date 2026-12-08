@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -129,30 +130,47 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     clearPending();
                 }
             } else if (ACTION_LOCATION_ON.equals(pending) || ACTION_LOCATION_OFF.equals(pending)) {
-                // (v4.9.48) Location on/off WITH verification. v4.9.47
-                // only accepted a stock Switch near "location" - on this
-                // phone the toggle is a custom view, so nothing was ever
-                // found and the flow died silently. Now any checkable
-                // toggle counts, and if there is still no toggle the
-                // "Use location" row itself is tapped once (it either
-                // flips the switch or opens the Location page, where the
-                // next event finds the toggle). 2s after a tap the real
-                // Location state is checked: match -> go back; no match
-                // -> the settings page stays open and the Chat page says
-                // exactly what failed. If no toggle appears at all for
-                // 8s, Chat says the switch could not be found.
+                // (v4.9.49) Location on/off WITH verification. v4.9.48
+                // found the page opens but the switch never flips: this
+                // phone's toggle is a custom view that ignores
+                // ACTION_CLICK, and the row tap did the same. Now a real
+                // finger tap (dispatchGesture) is used where the switch
+                // physically sits - at the row's right edge, or on the
+                // switch itself if its click was ignored. 2s after a tap
+                // the real Location state is checked: match -> go back;
+                // no match -> the settings page stays open and the Chat
+                // page says exactly what failed. If no toggle appears at
+                // all for 8s, Chat says so too.
                 boolean wantOn = ACTION_LOCATION_ON.equals(pending);
                 AccessibilityNodeInfo sw = findSwitchNear(root, "location", false);
                 if (sw != null) {
-                    if (sw.isCheckable() && sw.isChecked() != wantOn) {
-                        sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    }
+                    final Rect swRect = new Rect();
+                    sw.getBoundsInScreen(swRect);
+                    final boolean clicked = sw.isCheckable() && sw.isChecked() != wantOn;
+                    if (clicked) sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                     locSince = 0;
                     clearPending();
                     handler.postDelayed(() -> {
                         if (isLocationOnNow() == wantOn) {
                             clearLocPanelFlag();
                             performGlobalAction(GLOBAL_ACTION_BACK);
+                        } else if (clicked && !locGestureTried) {
+                            // The switch node ignored the click - tap
+                            // where the switch physically is, then check
+                            // once more.
+                            locGestureTried = true;
+                            tapAt(swRect.centerX(), swRect.centerY());
+                            handler.postDelayed(() -> {
+                                if (isLocationOnNow() == wantOn) {
+                                    clearLocPanelFlag();
+                                    performGlobalAction(GLOBAL_ACTION_BACK);
+                                } else {
+                                    clearLocPanelFlag();
+                                    logToChat("BLACK MASK", wantOn
+                                            ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
+                                            : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
+                                }
+                            }, 2000);
                         } else {
                             clearLocPanelFlag();
                             logToChat("BLACK MASK", wantOn
@@ -163,19 +181,27 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 } else {
                     if (!locRowTapped) {
                         AccessibilityNodeInfo row = findClickableWithSubtreeText(root, "use location", 0f);
+                        if (row == null) row = findClickableWithSubtreeText(root, "location", 0f);
                         if (row != null) {
                             locRowTapped = true;
-                            row.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            Rect r = new Rect();
+                            row.getBoundsInScreen(r);
+                            float density = getResources().getDisplayMetrics().density;
+                            // The switch lives at the row's right edge.
+                            // One finger tap there - and only one: a row
+                            // click plus a gesture tap would toggle twice
+                            // and end up back off. On the main Settings
+                            // page this same tap opens the Location page.
+                            tapAt(r.right - 48 * density, r.centerY());
                             handler.postDelayed(() -> {
                                 if (isLocationOnNow() == wantOn) {
                                     clearPending();
                                     clearLocPanelFlag();
                                     performGlobalAction(GLOBAL_ACTION_BACK);
                                 }
-                                // Otherwise leave the job pending: the
-                                // row tap may have opened the Location
-                                // page, where the toggle is found by the
-                                // next event.
+                                // Otherwise leave the job pending: the tap
+                                // may have opened the Location page, where
+                                // the toggle is found by the next event.
                             }, 2000);
                         }
                     }
@@ -184,7 +210,11 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                         locLogged = true;
                         clearPending();
                         clearLocPanelFlag();
-                        logToChat("BLACK MASK", "লোকেশনের সুইচ খুঁজে পেলাম না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
+                        logToChat("BLACK MASK", locRowTapped
+                                ? (wantOn
+                                        ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
+                                        : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।")
+                                : "লোকেশনের সুইচ খুঁজে পেলাম না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
                     }
                 }
             } else if (ACTION_CAMERA_SHUTTER.equals(pending)) {
@@ -358,7 +388,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // (v4.9.43) A new job restarts the in-app step machines.
         if (instance != null) {
             instance.ytStep = 0; instance.waStep = 0;
-            instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false;
+            instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false; instance.locGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")) {
                 instance.scheduleStepTimer();
             }
@@ -380,6 +410,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private long locSince = 0;
     private boolean locLogged = false;
     private boolean locRowTapped = false;
+    private boolean locGestureTried = false;
 
     private void scheduleStepTimer() {
         if (stepTimer != null) handler.removeCallbacks(stepTimer);
@@ -794,6 +825,17 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     }
 
     /** Tap near the bottom-center of the screen (camera shutter position). */
+    /** Tap a screen point (for custom switches that ignore ACTION_CLICK). */
+    private void tapAt(float x, float y) {
+        try {
+            Path p = new Path();
+            p.moveTo(x, y);
+            GestureDescription.Builder gb = new GestureDescription.Builder();
+            gb.addStroke(new GestureDescription.StrokeDescription(p, 0, 60));
+            dispatchGesture(gb.build(), null, null);
+        } catch (Exception ignored) {}
+    }
+
     private void tapBottomCenter() {
         try {
             float x = getResources().getDisplayMetrics().widthPixels / 2f;
