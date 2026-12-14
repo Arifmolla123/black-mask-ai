@@ -57,6 +57,7 @@ import java.util.Set;
 public class MoreSettingsActivity extends Activity {
 
     private static final int REQ_CONTACTS = 201;
+    private static final int REQ_ANSWER_CALLS = 202;
     private SharedPreferences prefs;
 
     @Override
@@ -170,11 +171,39 @@ public class MoreSettingsActivity extends Activity {
             refreshAutoreplyLabels();
         });
 
+        // AI call answer (v4.9.53): below auto-reply. Needs the
+        // ANSWER_PHONE_CALLS permission; without it the toggle
+        // stays off.
+        CheckBox aicallCheck = findViewById(R.id.aicallCheck);
+        aicallCheck.setChecked(prefs.getBoolean("ai_call_answer", false));
+        aicallCheck.setOnCheckedChangeListener((v, on) -> {
+            if (on && Build.VERSION.SDK_INT < 26) {
+                aicallCheck.setChecked(false);
+                Toast.makeText(this, getString(R.string.aicall_too_old),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (on && checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                aicallCheck.setChecked(false);
+                requestPermissions(
+                        new String[]{android.Manifest.permission.ANSWER_PHONE_CALLS},
+                        REQ_ANSWER_CALLS);
+                return;
+            }
+            prefs.edit().putBoolean("ai_call_answer", on).apply();
+            if (on) ensureBatteryExempt();
+            refreshAiCallLabels();
+        });
+        Button aicallDelayBtn = findViewById(R.id.aicallDelayBtn);
+        aicallDelayBtn.setOnClickListener(v -> showAiCallDelayDialog());
+
         Button backBtn = findViewById(R.id.moreBackBtn);
         backBtn.setOnClickListener(v -> finish());
 
         refreshAppLockLabels();
         refreshAutoreplyLabels();
+        refreshAiCallLabels();
     }
 
     @Override
@@ -183,6 +212,44 @@ public class MoreSettingsActivity extends Activity {
         // Auto-tap may have been switched on/off while we were away.
         refreshAppLockLabels();
         refreshAutoreplyLabels();
+        refreshAiCallLabels();
+    }
+
+    /** AI call answer status + delay button text (v4.9.53). */
+    private void refreshAiCallLabels() {
+        boolean on = prefs.getBoolean("ai_call_answer", false);
+        TextView st = findViewById(R.id.aicallStatus);
+        if (st != null) {
+            st.setText(getString(on ? R.string.aicall_status_on : R.string.aicall_status_off));
+            st.setTextColor(on ? 0xFF4CAF50 : 0xFFFF2A3C);
+        }
+        Button delayBtn = findViewById(R.id.aicallDelayBtn);
+        if (delayBtn != null) {
+            delayBtn.setText(getString(R.string.aicall_delay_btn,
+                    prefs.getInt("ai_call_delay_sec", 20)));
+        }
+    }
+
+    /** How long the phone rings before AI answers (v4.9.53). Carrier
+     * cut-off times vary, so the owner can pick 10/15/20/25 seconds. */
+    private void showAiCallDelayDialog() {
+        final int[] options = {10, 15, 20, 25};
+        String[] labels = new String[options.length];
+        int current = prefs.getInt("ai_call_delay_sec", 20);
+        int checked = 2;
+        for (int i = 0; i < options.length; i++) {
+            labels[i] = getString(R.string.aicall_delay_item, options[i]);
+            if (options[i] == current) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.aicall_delay_title))
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    prefs.edit().putInt("ai_call_delay_sec", options[which]).apply();
+                    refreshAiCallLabels();
+                    d.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     /** App Lock PIN dialog: 4-8 digits, saved in SharedPreferences. */
@@ -372,6 +439,16 @@ public class MoreSettingsActivity extends Activity {
         } else if (requestCode == REQ_CONTACTS) {
             Toast.makeText(this, getString(R.string.autoreply_need_contact_perm),
                     Toast.LENGTH_LONG).show();
+        } else if (requestCode == REQ_ANSWER_CALLS
+                && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            // Permission given: flip the toggle on (its listener saves).
+            CheckBox aicallCheck = findViewById(R.id.aicallCheck);
+            if (aicallCheck != null) aicallCheck.setChecked(true);
+        } else if (requestCode == REQ_ANSWER_CALLS) {
+            Toast.makeText(this, getString(R.string.aicall_need_perm),
+                    Toast.LENGTH_LONG).show();
+            refreshAiCallLabels();
         }
     }
 

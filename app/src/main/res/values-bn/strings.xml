@@ -81,7 +81,18 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.52</string>
+    <string name="aicall_title">AI কল উত্তর</string>
+    <string name="aicall_toggle">AI কল ধরবে</string>
+    <string name="aicall_desc">তুমি কল না ধরলে, কল কেটে যাওয়ার আগে নিজে ধরে তোমার বেছে নেওয়া ভাষায় বলবে \"আমার মালিক এখন নেই, আমি Black Mask AI বলছি\", তারপর কল কেটে দেবে। গলাটা লাউডস্পিকারে বাজবে, তাই কলার একটু হালকা শুনবে।</string>
+    <string name="aicall_status_on">AI কল উত্তর চালু আছে</string>
+    <string name="aicall_status_off">AI কল উত্তর বন্ধ আছে</string>
+    <string name="aicall_delay_btn">%1$d সেকেন্ড বাজার পর ধরবে</string>
+    <string name="aicall_delay_title">কত সেকেন্ড পর ধরবে?</string>
+    <string name="aicall_delay_item">%1$d সেকেন্ড</string>
+    <string name="aicall_need_perm">AI কল ধরতে কলের permission লাগবে। ওটা ছাড়া এটা বন্ধ থাকবে।</string>
+    <string name="aicall_too_old">এই ফোনের Android AI কল উত্তরের জন্য বেশি পুরনো।</string>
+
+    <string name="footer">Black Mask AI  •  v4.9.53</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>

@@ -13,8 +13,10 @@ import android.telephony.TelephonyManager;
  * - driving mode on: "আমি এখন ড্রাইভ করছি"
  * - missed-call SMS on: "পরে কল করছি"
  *
- * Honest limit: the app cannot pick up the call and talk - only the
- * default Phone app can do that. So screening happens by SMS.
+ * AI call answer (v4.9.53, AiCallAnswer): if that toggle is on, the
+ * app answers shortly before the carrier cuts the ring off, speaks
+ * "my owner is not here, this is Black Mask AI" on the loudspeaker,
+ * then hangs up. That call counts as answered, so no missed-call SMS.
  */
 public class CallReceiver extends BroadcastReceiver {
     private static String ringingNumber;
@@ -28,9 +30,12 @@ public class CallReceiver extends BroadcastReceiver {
         if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
             ringingNumber = number;
             answered = false;
+            AiCallAnswer.onRinging(context);
         } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
             answered = true;
+            AiCallAnswer.onOffhook(context);
         } else if (TelephonyManager.EXTRA_STATE_IDLE.equals(state)) {
+            AiCallAnswer.onIdle(context);
             if (ringingNumber != null && !answered) onMissedCall(context, ringingNumber);
             ringingNumber = null;
             answered = false;
