@@ -81,18 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="aicall_title">AI कॉल उत्तर</string>
-    <string name="aicall_toggle">AI कॉल उठाएगा</string>
-    <string name="aicall_desc">अगर तुम कॉल नहीं उठाते, तो कॉल कटने से पहले खुद उठाकर तुम्हारी चुनी भाषा में कहेगा \"मेरे मालिक अभी नहीं हैं, मैं Black Mask AI बोल रहा हूँ\", फिर कॉल काट देगा। आवाज़ लाउडस्पीकर पर बजेगी, इसलिए कॉलर को थोड़ी हल्की सुनाई देगी।</string>
-    <string name="aicall_status_on">AI कॉल उत्तर चालू है</string>
-    <string name="aicall_status_off">AI कॉल उत्तर बंद है</string>
-    <string name="aicall_delay_btn">%1$d सेकंड बजने के बाद उठाएगा</string>
-    <string name="aicall_delay_title">कितने सेकंड बाद उठाए?</string>
-    <string name="aicall_delay_item">%1$d सेकंड</string>
-    <string name="aicall_need_perm">AI को कॉल उठाने के लिए कॉल permission चाहिए। उसके बिना यह बंद रहेगा।</string>
-    <string name="aicall_too_old">इस फोन का Android AI कॉल उत्तर के लिए बहुत पुराना है।</string>
-
-    <string name="footer">Black Mask AI  •  v4.9.53</string>
+    <string name="footer">Black Mask AI  •  v4.9.54</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>

@@ -81,18 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="aicall_title">AI CALL ANSWER</string>
-    <string name="aicall_toggle">AI answers the call</string>
-    <string name="aicall_desc">If you do not pick up, Black Mask AI answers just before the call cuts off and says \"my owner is not here, this is Black Mask AI\" in your selected language, then hangs up. The voice plays on the loudspeaker, so the caller hears it a bit soft.</string>
-    <string name="aicall_status_on">AI call answer is ON</string>
-    <string name="aicall_status_off">AI call answer is OFF</string>
-    <string name="aicall_delay_btn">Answer after %1$d seconds of ringing</string>
-    <string name="aicall_delay_title">Answer after how many seconds?</string>
-    <string name="aicall_delay_item">%1$d seconds</string>
-    <string name="aicall_need_perm">Call permission is needed for AI to answer calls. It stays OFF without it.</string>
-    <string name="aicall_too_old">This phone\'s Android is too old for AI call answer.</string>
-
-    <string name="footer">Black Mask AI  •  v4.9.53</string>
+    <string name="footer">Black Mask AI  •  v4.9.54</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
