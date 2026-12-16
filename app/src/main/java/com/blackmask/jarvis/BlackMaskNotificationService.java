@@ -63,6 +63,16 @@ import java.util.Set;
  *   notification picture + saved Gemini key is actually seen by the
  *   AI, other media is acknowledged without pretending. Emoji reach
  *   the AI and it may answer with fitting emoji.
+ * - v4.9.56 owner presence + language + smarter answers: if the
+ *   owner's own message shows in the conversation (he replied from
+ *   the notification shade or outside WhatsApp), or he taps/swipes
+ *   the chat notification himself, the AI stays quiet in that chat
+ *   for 10 / 5 minutes. Every reply also waits ~10s before sending
+ *   and re-checks, so a reply the owner sends in that window wins.
+ *   Replies mirror the sender's exact language AND script (Hinglish
+ *   stays Roman Hindi, Banglish stays Roman Bengali, Urdu, English,
+ *   mixed - all mirrored), use the last few messages as context,
+ *   and answer any question properly, not just small talk.
  * - Group messages are skipped unless group replies are on and the
  *   group is picked. If the AI cannot be reached, the fixed away-line
  *   (or the owner's own reply text) is sent instead, in the sender's
@@ -91,8 +101,16 @@ public class BlackMaskNotificationService extends NotificationListenerService {
     /** Same words answered twice within this long = one re-posted
      * notification, not a new message. */
     private static final long DEDUPE_MS = 60 * 1000;
-    /** The owner was in a chat app this recently: he is online himself. */
-    private static final long ONLINE_MS = 30 * 1000;
+    /** The owner was in a chat app this recently: he is online himself.
+     * v4.9.56: widened 30s -> 60s. */
+    private static final long ONLINE_MS = 60 * 1000;
+    /** Owner's own message seen in a chat: AI quiet there this long. */
+    private static final long OWNER_SELF_MS = 10 * 60 * 1000;
+    /** Owner tapped/swiped the chat notification: AI quiet this long. */
+    private static final long OWNER_TOUCH_MS = 5 * 60 * 1000;
+    /** Wait before actually sending, then re-check owner presence, so
+     * a reply the owner sends himself in this window wins (v4.9.56). */
+    private static final long PRESEND_WAIT_MS = 10 * 1000;
     /** Minimum gap between two replies to the same sender (v4.9.55). */
     private static final long REPLY_GAP_MS = 15 * 1000;
     /** Longest a reply thread waits out the gap before giving up. */
@@ -115,11 +133,7 @@ public class BlackMaskNotificationService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
-        if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)
-                && !"org.telegram.messenger".equals(pkg)
-                && !"com.facebook.orca".equals(pkg)
-                && !"com.instagram.android".equals(pkg)
-                && !"com.facebook.katana".equals(pkg)) return;
+        if (!isChatPkg(pkg)) return;
         SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null) return;
@@ -146,6 +160,29 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                     p.edit().putStringSet("autoreply_groups_seen", seen).apply();
                 }
             }
+        }
+        // v4.9.56: the newest message in this conversation is the
+        // OWNER's own (he replied from the shade / outside the app):
+        // mark the chat owner-active and never answer over him. Our
+        // own AI reply also shows up as a self message - that one is
+        // recognised by its text and does NOT count as the owner.
+        CharSequence convTitle = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+        String convKey = convKey(pkg, sender,
+                convTitle != null ? convTitle.toString().trim() : null);
+        String selfText = selfMessageText(n);
+        if (selfText != null) {
+            String lastReply = p.getString(convKey + "_lastreply", "");
+            String pendingReply = p.getString(convKey + "_pendingreply", "");
+            if ((!lastReply.isEmpty()
+                    && normalizeText(selfText).equals(normalizeText(lastReply)))
+                    || (!pendingReply.isEmpty()
+                    && normalizeText(selfText).equals(normalizeText(pendingReply)))) {
+                noteCheck(p, "echo");
+            } else {
+                markOwner(p, convKey, OWNER_SELF_MS);
+                noteCheck(p, "owner");
+            }
+            return;
         }
         if (p.getBoolean("read_notif", false)) {
             p.edit().putString("last_notif_sender", sender).putString("last_notif_text", msg).apply();
@@ -175,6 +212,125 @@ public class BlackMaskNotificationService extends NotificationListenerService {
             return p.getBoolean("autoreply_app_facebook", true);
         }
         return false;
+    }
+
+    private static boolean isChatPkg(String pkg) {
+        return "com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)
+                || "org.telegram.messenger".equals(pkg)
+                || "com.facebook.orca".equals(pkg)
+                || "com.instagram.android".equals(pkg)
+                || "com.facebook.katana".equals(pkg);
+    }
+
+    /** Per-conversation prefs key - the same formula autoReply uses,
+     * so owner-presence marks land on the chat they belong to. */
+    private static String convKey(String pkg, String sender, String groupName) {
+        return "autoreply_" + (pkg + "|" + (groupName != null
+                ? "g|" + normalizeGroupName(groupName) : sender)).hashCode();
+    }
+
+    /** Mark a conversation owner-active: no AI replies there until
+     * the time runs out (v4.9.56). */
+    private static void markOwner(SharedPreferences p, String key, long quietMs) {
+        try {
+            p.edit().putLong(key + "_owneruntil",
+                    System.currentTimeMillis() + quietMs).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean ownerActive(SharedPreferences p, String key) {
+        return System.currentTimeMillis() < p.getLong(key + "_owneruntil", 0);
+    }
+
+    /** Is this MessagingStyle message the owner's own? WhatsApp /
+     * Telegram / Messenger leave the sender empty (or "You") for own
+     * messages in the notification. */
+    private static boolean isSelfBundle(Bundle b, String selfName) {
+        try {
+            CharSequence sender = b.getCharSequence("sender");
+            if (sender == null || sender.toString().trim().isEmpty()) return true;
+            String name = sender.toString().trim();
+            if (name.equalsIgnoreCase("you")) return true;
+            return selfName != null && name.equalsIgnoreCase(selfName.trim());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Text of the newest message if it is the owner's own, else
+     * null (v4.9.56). Null also when the app sends no MessagingStyle
+     * messages - then self-detection simply cannot see it. */
+    private static String selfMessageText(Notification n) {
+        try {
+            Parcelable[] msgs = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs == null || msgs.length == 0) return null;
+            Object last = msgs[msgs.length - 1];
+            if (!(last instanceof Bundle)) return null;
+            Bundle b = (Bundle) last;
+            CharSequence selfName = n.extras.getCharSequence("android.selfDisplayName");
+            if (!isSelfBundle(b, selfName != null ? selfName.toString() : null)) return null;
+            CharSequence text = b.getCharSequence("text");
+            return text != null ? text.toString() : "";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** The last few messages of the conversation, oldest first, as
+     * "Them: ..." / "You: ..." lines for AI context (v4.9.56).
+     * Capped hard: the free AI is called with a GET URL. */
+    private static String conversationContext(Notification n, String body) {
+        try {
+            Parcelable[] msgs = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs == null || msgs.length == 0) return "";
+            CharSequence selfNameCs = n.extras.getCharSequence("android.selfDisplayName");
+            String selfName = selfNameCs != null ? selfNameCs.toString() : null;
+            StringBuilder sb = new StringBuilder();
+            int from = Math.max(0, msgs.length - 6);
+            for (int i = from; i < msgs.length; i++) {
+                if (!(msgs[i] instanceof Bundle)) continue;
+                Bundle b = (Bundle) msgs[i];
+                CharSequence text = b.getCharSequence("text");
+                if (text == null) continue;
+                String t = text.toString().trim();
+                if (t.isEmpty()) continue;
+                // The newest message is the one being answered.
+                if (i == msgs.length - 1 && normalizeText(t).equals(normalizeText(body))) continue;
+                if (t.length() > 160) t = t.substring(0, 160) + "…";
+                sb.append(isSelfBundle(b, selfName) ? "You: " : "Them: ").append(t).append("\n");
+                if (sb.length() > 700) break;
+            }
+            return sb.toString().trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** The owner tapped or swiped a chat notification himself: he is
+     * handling that chat, so the AI stays quiet there for 5 minutes
+     * (v4.9.56). Only user-driven removals count - app-cancelled
+     * updates (new message arriving, our own reply) must not
+     * suppress anything. Reason codes: 1=click, 2=user swipe,
+     * 3=clear-all; app cancels are 8/9 and are ignored here. */
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn,
+            RankingMap rankingMap, int reason) {
+        try {
+            if (sbn == null) return;
+            if (reason != REASON_CLICK && reason != REASON_CANCEL
+                    && reason != REASON_CANCEL_ALL) return;
+            String pkg = sbn.getPackageName();
+            if (!isChatPkg(pkg)) return;
+            Notification n = sbn.getNotification();
+            if (n == null || n.extras == null) return;
+            if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+            CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
+            if (title == null) return;
+            CharSequence conv = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+            String key = convKey(pkg, title.toString().trim(),
+                    conv != null ? conv.toString().trim() : null);
+            markOwner(getSharedPreferences("jarvis", MODE_PRIVATE), key, OWNER_TOUCH_MS);
+        } catch (Exception ignored) {}
     }
 
     /** Inside the set hours? Off means any time. Handles overnight
@@ -332,7 +488,11 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                 // Emoji-only message: same fallback.
                 lang = CommandEngine.getPreferredLang(this);
             }
-            String key = "autoreply_" + (pkg + "|" + (isGroup ? "g|" + normalizeGroupName(groupName) : sender)).hashCode();
+            String key = convKey(pkg, sender, isGroup ? groupName : null);
+            // The owner himself is active in this chat (he replied
+            // from outside the app, or tapped its notification):
+            // never answer over him (v4.9.56).
+            if (ownerActive(p, key)) { noteCheck(p, "owner"); return; }
             int hash = (normalizeText(msg) + "|" + (media.kind == null ? "" : media.kind)).hashCode();
 
             // Reserve one reply slot atomically. Waits out the 15s gap
@@ -345,6 +505,7 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                 long waitMs = 0;
                 synchronized (REPLY_LOCK) {
                     long now = System.currentTimeMillis();
+                    if (ownerActive(p, key)) { noteCheck(p, "owner"); return; }
                     // Our own last reply coming back as a notification.
                     String lastReply = p.getString(key + "_lastreply", "");
                     if (!lastReply.isEmpty()
@@ -417,24 +578,45 @@ public class BlackMaskNotificationService extends NotificationListenerService {
             } else if (useCustom) {
                 reply = custom;
             } else {
-                reply = smartReply(body, lang, media);
+                boolean ownerLangFallback = (media.kind != null && !hasBnHiScript(body)
+                        && normalizeText(body).split(" ").length <= 4)
+                        || !hasAnyLetter(body);
+                reply = smartReply(body, lang, media,
+                        conversationContext(n, body), ownerLangFallback);
                 if (reply == null) reply = custom.isEmpty() ? AWAY_TEXT[lang] : custom;
+            }
+            // v4.9.56: wait ~10s before sending, then re-check. If
+            // the owner replied himself in this window (from the
+            // shade / outside the app), his reply wins and the AI
+            // sends nothing - the reserved slot is given back.
+            synchronized (REPLY_LOCK) {
+                p.edit().putString(key + "_pendingreply", reply).apply();
+            }
+            try { Thread.sleep(PRESEND_WAIT_MS); } catch (Exception ignored) {}
+            if (ownerActive(p, key)) {
+                rollbackSlot(p, key, prevReplyAt);
+                clearPending(p, key);
+                noteCheck(p, "owner");
+                return;
             }
             // The owner may have come online while we waited / asked
             // the AI: stay quiet and give the slot back.
             long chatFg2 = p.getLong("chat_fg_time", 0);
             if (System.currentTimeMillis() - chatFg2 < ONLINE_MS) {
                 rollbackSlot(p, key, prevReplyAt);
+                clearPending(p, key);
                 noteCheck(p, "online:" + p.getString("chat_fg_pkg", "com.whatsapp") + ":" + chatFg2);
                 return;
             }
             if (!sendReply(n, reply)) {
                 rollbackSlot(p, key, prevReplyAt);
+                clearPending(p, key);
                 noteCheck(p, "no-button");
                 return;
             }
             synchronized (REPLY_LOCK) {
-                p.edit().putString(key + "_lastreply", reply).apply();
+                p.edit().putString(key + "_lastreply", reply)
+                        .remove(key + "_pendingreply").apply();
             }
             noteCheck(p, "replied:" + sender);
         } catch (Exception ignored) {}
@@ -442,6 +624,12 @@ public class BlackMaskNotificationService extends NotificationListenerService {
 
     /** Give a reserved reply slot back (no reply button, or the owner
      * came online): the cap counts replies actually sent. */
+    private static void clearPending(SharedPreferences p, String key) {
+        synchronized (REPLY_LOCK) {
+            p.edit().remove(key + "_pendingreply").apply();
+        }
+    }
+
     private static void rollbackSlot(SharedPreferences p, String key, long prevReplyAt) {
         synchronized (REPLY_LOCK) {
             int count = p.getInt(key + "_count", 0);
@@ -554,25 +742,51 @@ public class BlackMaskNotificationService extends NotificationListenerService {
         return null;
     }
 
-    /** Answer on the topic of the message, in the sender's language.
-     * Emoji are passed through and explained to the AI; a photo with a
-     * notification picture + a saved Gemini key is actually SEEN
-     * (v4.9.55); other media is acknowledged without pretending to
-     * see/hear it. Returns null when the AI cannot be reached. */
-    private String smartReply(String msg, int lang, MediaInfo media) {
+    /** Answer the message like a smart assistant (v4.9.56): mirror
+     * the sender's exact language AND script - Hinglish stays Roman
+     * Hindi, Banglish stays Roman Bengali, Bengali/Devanagari/Urdu/
+     * English/mixed all mirrored, never translated into another
+     * script. Any question gets a real answer, with the last few
+     * messages as context. Only a bare media label or an emoji-only
+     * message (no language to mirror) falls back to the owner's
+     * chosen language. Emoji are passed through and explained; a
+     * photo with a notification picture + a saved Gemini key is
+     * actually SEEN (v4.9.55); other media is acknowledged without
+     * pretending to see/hear it. Returns null when the AI cannot be
+     * reached. */
+    private String smartReply(String msg, int lang, MediaInfo media,
+            String context, boolean ownerLangFallback) {
         try {
-            String langName = lang == 1 ? "Bengali" : lang == 2 ? "Hindi" : "English";
-            String script = lang == 1 ? "Bengali script" : lang == 2 ? "Devanagari script" : "English";
-            String base = "You are Black Mask AI, replying to a chat message for your owner, who is not online right now. "
-                    + "Reply briefly, in 1-2 short lines, in " + langName + " (" + script + ") - the same language as the message. "
-                    + "Do not pretend to be the owner. Do not make promises for the owner. Do not ask for personal details. "
-                    + "The message may contain emoji - understand what the emoji mean and how the sender feels, "
-                    + "and you may use 1-2 fitting emoji in your reply. ";
+            String langName = lang == 1 ? "Bengali (Bengali script)"
+                    : lang == 2 ? "Hindi (Devanagari script)" : "English";
+            String languageRule = ownerLangFallback
+                    ? "Reply in " + langName + ". "
+                    : "First detect the language AND script of the sender's latest message, "
+                    + "then reply in EXACTLY that language and script, with the same style, "
+                    + "formality and slang level. Examples: Hinglish (Hindi in Roman letters) "
+                    + "-> reply in Roman Hindi; Banglish (Bengali in Roman letters) -> reply in "
+                    + "Roman Bengali; Bengali script -> Bengali script; Devanagari -> Devanagari; "
+                    + "Urdu script -> Urdu; English -> English; a mix of languages -> the same mix. "
+                    + "Never translate the reply into a different language or script. ";
+            String base = "You are Black Mask AI, a smart and helpful AI assistant replying in a chat "
+                    + "for your owner, who is not online right now. "
+                    + languageRule
+                    + "Answer ANY question the sender asks - general knowledge, maths, advice, "
+                    + "explanations, anything - with a real, correct, helpful answer: direct answer "
+                    + "first, then a short explanation if needed. Keep the length natural for chat: "
+                    + "short for small talk, up to 4-5 lines for a real question, never an essay. "
+                    + "Use the recent conversation below for context when it helps. "
+                    + "Do not pretend to be the owner. Do not make promises for the owner. "
+                    + "Do not ask for personal details. If asked about yourself, you are Black Mask AI. "
+                    + "The message may contain emoji - understand what the emoji mean and how the "
+                    + "sender feels, and you may use 1-2 fitting emoji in your reply. ";
+            String ctxBlock = (context == null || context.isEmpty()) ? ""
+                    : "Recent conversation (Them = sender, You = owner/AI):\n" + context + "\n";
             String out = null;
             if (media != null && media.kind != null && media.bitmap != null
                     && CommandEngine.hasGeminiKey(this)) {
                 // A real picture we can look at.
-                String prompt = base
+                String prompt = base + ctxBlock
                         + "The sender sent the attached " + media.kind + ". Look at it and react to what it actually shows, naturally and warmly. "
                         + "Mention one real detail from it so the sender knows it was seen, and say your owner will see it when he is back. "
                         + "Notification text: \"" + msg + "\"";
@@ -583,21 +797,24 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                 if (media != null && media.kind != null) {
                     // No picture to look at (sticker content, voice,
                     // video, or no Gemini key): acknowledge honestly.
-                    prompt = base
+                    prompt = base + ctxBlock
                             + "[The sender sent a " + media.kind + ". You cannot see or hear it. "
                             + "Acknowledge the " + media.kind + " warmly in one short line and say your owner will see it when he is back. "
                             + "Do NOT describe or guess what it shows.] "
                             + "Notification text: \"" + msg + "\"";
                 } else {
-                    prompt = base
-                            + "Answer on the topic of the message. "
-                            + "Message: \"" + msg + "\"";
+                    prompt = base + ctxBlock
+                            + "Sender's latest message: \"" + msg + "\"";
                 }
                 out = CommandEngine.aiChatReply(this, prompt);
             }
             if (out == null) return null;
-            out = out.trim().replaceAll("^[\"“”]+|[\"“”]+$", "").trim();
-            if (out.isEmpty() || out.length() > 300) return null;
+            out = out.trim().replaceAll("^[\"\u201C\u201D]+|[\"\u201C\u201D]+$", "").trim();
+            if (out.isEmpty()) return null;
+            if (out.length() > 700) {
+                int cut = out.lastIndexOf(' ', 700);
+                out = out.substring(0, cut > 400 ? cut : 700).trim() + "…";
+            }
             return out;
         } catch (Exception e) {
             return null;

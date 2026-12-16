@@ -416,6 +416,7 @@ public class MoreSettingsActivity extends Activity {
             case "summary": return getString(R.string.autoreply_check_summary);
             case "echo": return getString(R.string.autoreply_check_echo);
             case "gap": return getString(R.string.autoreply_check_gap);
+            case "owner": return getString(R.string.autoreply_check_owner);
             case "no-button": return getString(R.string.autoreply_check_no_button);
             default: return code;
         }

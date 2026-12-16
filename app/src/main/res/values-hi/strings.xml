@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.55</string>
+    <string name="footer">Black Mask AI  •  v4.9.56</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -295,6 +295,7 @@
     <string name="autoreply_check_summary">छोड़ा: सारांश नोटिफिकेशन, संदेश नहीं</string>
     <string name="autoreply_check_echo">छोड़ा: वह मेरा अपना जवाब वापस आया था</string>
     <string name="autoreply_check_gap">छोड़ा: इस नंबर को अभी-अभी जवाब दिया गया है</string>
+    <string name="autoreply_check_owner">चुप रहा: आपने खुद जवाब दिया, इसलिए AI ने नहीं दिया</string>
     <string name="autoreply_check_replied">%1$s को जवाब दिया</string>
     <string name="autoreply_status_on">ऑटो-रिप्लाई चालू है</string>
     <string name="autoreply_status_off">ऑटो-रिप्लाई बंद है</string>
