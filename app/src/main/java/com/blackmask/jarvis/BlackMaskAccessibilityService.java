@@ -51,6 +51,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     // search ("yt_play:<query>") or a WhatsApp draft
     // ("wa_draft:<contact>\u001f<message>"). The draft only types the
     // message; it never taps Send.
+    public static final String ACTION_DOCTOR_SEARCH = "doctor_search"; // v4.9.78
     public static final String ACTION_YT_PLAY = "yt_play";
     public static final String ACTION_WA_DRAFT = "wa_draft";
 
@@ -120,7 +121,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
-            if (pending.startsWith(ACTION_YT_PLAY + ":")) {
+            if (pending.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
+                handleDoctorSearch(root,
+                        pending.substring(ACTION_DOCTOR_SEARCH.length() + 1));
+            } else if (pending.startsWith(ACTION_YT_PLAY + ":")) {
                 handleYtPlay(event, root, pending.substring(ACTION_YT_PLAY.length() + 1));
             } else if (pending.startsWith(ACTION_WA_DRAFT + ":")) {
                 handleWaDraft(event, root, pending.substring(ACTION_WA_DRAFT.length() + 1));
@@ -667,14 +671,15 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         p.edit().putString("pending_auto", action).apply();
         // (v4.9.43) A new job restarts the in-app step machines.
         if (instance != null) {
-            instance.ytStep = 0; instance.waStep = 0;
+            instance.ytStep = 0; instance.waStep = 0; instance.doctorSearchTyped = false;
             instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false; instance.locGestureTried = false;
             instance.locBusyUntil = 0; instance.locQsTried = false;
             instance.locQsTapped = false; instance.locWasOff = false;
             instance.locStarted = false; instance.locDone = false;
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
-                    || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)) {
+                    || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)
+                    || action.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
                 instance.scheduleStepTimer();
             }
         }
@@ -718,7 +723,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null) {
                     try {
-                        if (p.startsWith(ACTION_YT_PLAY + ":")) {
+                        if (p.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
+                            handleDoctorSearch(root,
+                                    p.substring(ACTION_DOCTOR_SEARCH.length() + 1));
+                        } else if (p.startsWith(ACTION_YT_PLAY + ":")) {
                             handleYtPlay(null, root, p.substring(ACTION_YT_PLAY.length() + 1));
                         } else if (p.startsWith(ACTION_WA_DRAFT + ":")) {
                             handleWaDraft(null, root, p.substring(ACTION_WA_DRAFT.length() + 1));
@@ -734,6 +742,37 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             }
         };
         handler.postDelayed(stepTimer, 700);
+    }
+
+    private boolean doctorSearchTyped = false;
+
+    /** Phone doctor (v4.9.78): in the Settings app, tap the search
+     * box and type the option name so the exact option surfaces.
+     * Only searches - never taps a setting that changes anything. */
+    private void handleDoctorSearch(AccessibilityNodeInfo root, String query) {
+        try {
+            if (doctorSearchTyped) { clearPending(); return; }
+            AccessibilityNodeInfo box = findByDescription(root,
+                    "search", "search settings", "খুঁজুন", "অনুসন্ধান", "खोजें");
+            if (box == null) {
+                box = findClickableWithText(root, "Search", 0f);
+            }
+            if (box == null) {
+                box = findClickableWithText(root, "সেটিংস খুঁজুন", 0f);
+            }
+            if (box != null) {
+                box.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                handler.postDelayed(() -> {
+                    if (typeIntoMessageField(query)) {
+                        doctorSearchTyped = true;
+                        logToChat("BLACK MASK",
+                                "সেটিংসে \"" + query + "\" খুঁজে দিলাম — "
+                                        + "নিচের অপশনটায় চাপ দাও।");
+                    }
+                }, 900);
+                clearPending();
+            }
+        } catch (Exception ignored) {}
     }
 
     /** Run a global action (screenshot, lock, home, back, notifications). */

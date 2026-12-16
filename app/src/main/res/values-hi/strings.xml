@@ -355,6 +355,7 @@
     <string name="tools_ex_35">“आज किसने मैसेज किया?” — आज के सब मैसेज का सारांश (OTP/बैंक छिपा रहेगा)</string>
     <string name="tools_ex_36">फोन पहरेदार — बैटरी या जगह कम होने पर खुद बताएगा (Settings में बंद कर सकते हो)</string>
     <string name="tools_ex_37">“मन खराब है” — मन समझकर नरम बात करेगा</string>
+    <string name="tools_ex_38">“मेरे मोबाइल में नेट नहीं चल रहा” — सेटिंग्स का सही पेज खोलकर आवाज़ से समझाएगा</string>
     <string name="habit_toggle">आदत सीखना</string>
     <string name="habit_desc">सिर्फ काम की किस्म और समय नोट करता है (तुम्हारी बात नहीं); कुछ दिन एक ही समय पर एक ही काम हो तो खुद पूछेगा</string>
     <string name="guardian_toggle">फोन पहरेदार</string>
