@@ -3102,7 +3102,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3204,7 +3204,7 @@ public class CommandEngine {
         for (String v : new String[]{"open ", "play ", "search ", "call ", "whatsapp ", "sms ",
                 "weather", "time", "date", "news", "translate ", "calculate ", "set alarm",
                 "set timer", "turn flashlight", "turn wifi", "sos", "remind me", "remember ",
-                "meaning of ", "cricket"}) {
+                "meaning of ", "cricket", "what do you remember", "forget "}) {
             if (low.startsWith(v)) return first.length() > 200 ? null : first;
         }
         return null;
@@ -4712,9 +4712,10 @@ public class CommandEngine {
     private static String screenSaveTarget(String text) {
         if (text == null) return null;
         String clean = cleanMemoryText(text);
-        String[] triggers = {"মনে রেখে দাও", "মনে রাখো", "মনে রেখো",
-                "याद रख लेना", "याद रखना", "याद रखो",
-                "mone rakho", "mone rekho", "yaad rakhna", "yaad rakho",
+        String[] triggers = {"মনে রেখে দাও", "মনে রাখো", "মনে রেখো", "মনে রাখ",
+                "याद रख लेना", "याद रखना", "याद रखो", "याद रख",
+                "mone rekhe dao", "mone rakho", "mone rekho",
+                "yaad rakhna", "yaad rakho", "yaad rakh",
                 "remember"};
         String trigger = null;
         int at = -1;
@@ -5077,11 +5078,19 @@ public class CommandEngine {
         // Save: trigger phrase anywhere in the sentence.
         String[][] saveTriggers = {
                 {"মনে রেখে দাও", "1"}, {"মনে রাখো", "1"}, {"মনে রেখো", "1"}, {"মনে রাখবেন", "1"},
+                {"মোনে রাখো", "1"}, {"মনে রাখ", "1"},
                 {"याद रख लेना", "2"}, {"याद रखना", "2"}, {"याद रखो", "2"}, {"याद रखिए", "2"},
-                {"mone rakho", "3"}, {"mone rekho", "3"},
-                {"yaad rakhna", "4"}, {"yaad rakho", "4"},
+                {"याद रख", "2"},
+                {"mone rekhe dao", "3"}, {"mone rakho", "3"}, {"mone rekho", "3"},
+                {"yaad rakhna", "4"}, {"yaad rakho", "4"}, {"yaad rakh", "4"},
                 {"please remember", "0"}, {"remember that", "0"},
                 {"remember this", "0"}, {"remember", "0"}};
+        // Recall question ("2447 মনে রেখেছো?") is not a save - the
+        // short trigger "মনে রাখ" must never swallow it (v4.9.68).
+        boolean recallAsk = clean.contains("রেখেছো") || clean.contains("রেখেছ")
+                || clean.contains("মনে আছে") || clean.contains("याद है")
+                || clean.contains("mone ache") || clean.contains("yaad hai")
+                || clean.contains("do you remember");
         String trigger = null;
         int style = -1;
         int triggerAt = -1;
@@ -5094,7 +5103,7 @@ public class CommandEngine {
                 triggerAt = at;
             }
         }
-        if (trigger != null) {
+        if (trigger != null && !recallAsk) {
             String before = stripMemoryFillers(clean.substring(0, triggerAt));
             String after = stripMemoryFillers(clean.substring(triggerAt + trigger.length()));
             String content = (before + " " + after).replaceAll(" +", " ").trim();
