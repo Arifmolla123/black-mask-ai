@@ -63,27 +63,62 @@ public class CompanyEmail {
         JarvisService.speakQueued(ctx, chunks);
     }
 
-    /** "ইমেইল পাঠাও / কোম্পানিকে ইমেইল করো / email bhejo /
-     * email company ..." (Live/intent canonical). */
+    /** Clear email-send intent only (v4.9.78, Arif: while asking
+     * something else a stray voice suddenly asked "কোন কোম্পানি
+     * আর কি সমস্যা"). Bare mail mentions, open/check/read mail
+     * and how-to questions must NEVER start the company flow:
+     * mail word + send/write verb, or "কোম্পানিকে ইমেইল করো". */
     public static boolean isEmailAsk(String text, String low) {
         if (text == null) return false;
         String l = low == null ? text.toLowerCase(Locale.ENGLISH) : low;
         if (l.startsWith("email company")) return true;
-        // v4.9.75: Arif says "জিমেইল" (Gmail) - that spelling never
-        // matched "ইমেইল", so the whole feature silently did nothing.
         boolean mailWord = text.contains("ইমেইল") || text.contains("ই-মেইল")
                 || text.contains("ইমেল") || text.contains("জিমেইল")
-                || text.contains("মেইল") || text.contains("ईमेल")
-                || text.contains("जीमेल") || text.contains("मेल")
+                || text.contains("ईमेल") || text.contains("जीमेल")
                 || l.contains("email") || l.contains("gmail")
-                || l.contains("e-mail") || l.contains("mail bhejo")
-                || l.contains("mail pathao");
+                || l.contains("e-mail");
         if (!mailWord) return false;
-        return text.contains("পাঠাও") || text.contains("পাঠা") || text.contains("করো")
-                || text.contains("ভেজো") || text.contains("भेजो") || text.contains("करो")
-                || l.contains("send") || l.contains("bhejo") || l.contains("pathao")
-                || l.contains("karo") || l.contains("কোম্পানি")
-                || text.contains("কোম্পানি") || l.contains("company");
+        // How-to / what-is questions are chat, not a send request.
+        if (text.contains("কীভাবে") || text.contains("কিভাবে")
+                || text.contains("কী করে") || l.contains("how to")
+                || l.contains("how do") || text.contains("कैसे")) {
+            return false;
+        }
+        boolean sendVerb = text.contains("পাঠাও") || text.contains("পাঠিয়ে")
+                || text.contains("পাঠা") || text.contains("ভেজো")
+                || text.contains("भेजो") || text.contains("भेज")
+                || l.contains("bhejo") || l.contains("pathao")
+                || l.contains("send") || l.contains("write an email")
+                || l.contains("write email")
+                || (text.contains("লেখো") && text.contains("ইমেইল"))
+                || (text.contains("লিখে দাও") && text.contains("ইমেইল"));
+        if (sendVerb) return true;
+        // "কোম্পানিকে ইমেইল করো" pattern (করো alone is far too
+        // broad - it hijacked unrelated commands before).
+        boolean companyMail = (text.contains("কোম্পানিকে")
+                || text.contains("कंपनी को")
+                || l.contains("company ko") || l.contains("company ke"));
+        return companyMail && (text.contains("করো") || text.contains("करो")
+                || l.contains("karo"));
+    }
+
+    /** A clearly unrelated command/question (weather, song, call,
+     * screen, time...) - it cancels any pending email question
+     * silently and runs normally (v4.9.78). */
+    static boolean looksUnrelated(String text) {
+        if (text == null) return false;
+        String l = text.toLowerCase(Locale.ENGLISH);
+        String[] keys = {"আবহাওয়া", "weather", "গান", "song", "রিংটোন",
+                "ringtone", "স্ক্রিন", "screen", "কল করো", "call karo",
+                "খবর", "news", "টর্চ", "flashlight", "অ্যালার্ম", "alarm",
+                "কয়টা বাজে", "what is the time", "সময় কত", "খোলো",
+                "open youtube", "youtube খোলো", "চালাও", "play ",
+                "মনে রাখো", "remember", "হোয়াটসঅ্যাপ", "whatsapp",
+                "টাকা কত", "ব্যাটারি", "battery"};
+        for (String k : keys) {
+            if (text.contains(k) || l.contains(k)) return true;
+        }
+        return false;
     }
 
     /** Confirmation (v4.9.77): "এই ইমেইলে পাঠাও" used to restart
@@ -234,7 +269,7 @@ public class CompanyEmail {
                 .remove("email_detail_asked").remove("email_candidates")
                 .remove("email_tone").remove("email_detail_rounds")
                 .remove("email_prev_subject")
-                .remove("email_time").apply();
+                .remove("email_time").remove("email_search_token").apply();
     }
 
     private static void saveState(Context ctx, String state, int style) {
@@ -451,6 +486,8 @@ public class CompanyEmail {
                 "Ektu darao, companyr email khujchi.",
                 "Thoda ruko, company ka email khooj raha hoon."));
         final Context appCtx = ctx.getApplicationContext();
+        final long searchToken = System.currentTimeMillis();
+        cp(ctx).edit().putLong("email_search_token", searchToken).apply();
         new Thread(() -> {
             String canonHint = canonicalCompany(utterance);
             String prompt = "The user (in India) wants to email a company about a problem. "
@@ -488,6 +525,12 @@ public class CompanyEmail {
                     : j.optString("problem", "").trim();
             String email = j == null ? "UNKNOWN"
                     : j.optString("email", "").trim();
+            // Cancelled/superseded while searching (v4.9.78):
+            // never speak the ask-company line unprompted.
+            if (cp(appCtx).getLong("email_search_token", 0) != searchToken) {
+                diag(appCtx, "search aborted - pending cancelled");
+                return;
+            }
             if (company.isEmpty() || company.equalsIgnoreCase("MISSING")) {
                 clearState(appCtx);
                 saveState(appCtx, "await_details", style);
@@ -852,11 +895,22 @@ public class CompanyEmail {
         SharedPreferences p = cp(ctx);
         String state = p.getString("email_state", "");
         if (state.isEmpty()) return false;
-        if (System.currentTimeMillis() - p.getLong("email_time", 0) > 600000) {
+        if (System.currentTimeMillis() - p.getLong("email_time", 0) > 120000) {
             clearState(ctx);
             return false;
         }
         int style = p.getInt("email_style", 1);
+        // Unrelated command wins (v4.9.78): cancel silently, let
+        // the command run, never re-ask the email question. In
+        // await_details a problem statement may contain question
+        // words, so only strong other-command words cancel there;
+        // in confirm/choice states anything that is not a plausible
+        // answer cancels instead of re-asking.
+        if (looksUnrelated(text) && !isEmailAsk(text,
+                text.toLowerCase(Locale.ENGLISH))) {
+            clearState(ctx);
+            return false;
+        }
         // A fresh email request while an old one is pending starts
         // over instead of being eaten as a yes/no answer - BUT a
         // confirmation ("এই ইমেইলে পাঠাও") is never a fresh
@@ -914,13 +968,8 @@ public class CompanyEmail {
                                     + "email dekhkar mujhe batao."));
                     return true;
                 }
-                reply.say(loc(style,
-                        "Say the email address, or say you do not know it.",
-                        "ইমেইল ঠিকানাটা বলো, না হলে বলো জানি না।",
-                        "ईमेल पता बताओ, नहीं तो बोलो नहीं जानता।",
-                        "Email thikanata bolo, na hole bolo jani na.",
-                        "Email pata batao, nahi to bolo nahi janta."));
-                return true;
+                clearState(ctx);
+                return false;
             }
             case "await_address_choice": {
                 String[] cands = p.getString("email_candidates", "")
@@ -964,13 +1013,8 @@ public class CompanyEmail {
                             "Thik hai, chhod diya."));
                     return true;
                 }
-                reply.say(loc(style,
-                        "Say the number of the email, like one or two.",
-                        "ইমেইলের নম্বরটা বলো, যেমন এক বা দুই।",
-                        "ईमेल का नंबर बताओ, जैसे एक या दो।",
-                        "Email er number ta bolo, jemon ek ba dui.",
-                        "Email ka number batao, jaise ek ya do."));
-                return true;
+                clearState(ctx);
+                return false;
             }
             case "await_detail": {
                 if (isYes(text) && !isNo(text)
@@ -1033,12 +1077,8 @@ public class CompanyEmail {
                                     + ". Is pate par likhun? Haan ya nahi bolo."));
                     return true;
                 }
-                reply.say(loc(style, "Say yes to send there, or no.",
-                        "ওখানে পাঠাতে হ্যাঁ বলো, না হলে না বলো।",
-                        "वहाँ भेजने के लिए हाँ बोलो, नहीं तो नहीं।",
-                        "Okhane pathate hyan bolo, na hole na bolo.",
-                        "Wahan bhejne ke liye haan bolo, nahi to nahi."));
-                return true;
+                clearState(ctx);
+                return false;
             }
             case "await_send_confirm": {
                 String lowT = text.toLowerCase(Locale.ENGLISH);
@@ -1067,12 +1107,8 @@ public class CompanyEmail {
                             "Thik hai, email chhod diya."));
                     return true;
                 }
-                reply.say(loc(style, "Say send to send the email, or no to cancel.",
-                        "ইমেইল পাঠাতে \"পাঠাও\" বলো, বাদ দিতে না বলো।",
-                        "ईमेल भेजने के लिए \"भेजो\" बोलो, छोड़ने के लिए नहीं।",
-                        "Email pathate \"pathao\" bolo, baad dite na bolo.",
-                        "Email bhejne ke liye \"bhejo\" bolo, chhodne ke liye nahi."));
-                return true;
+                clearState(ctx);
+                return false;
             }
             default:
                 return false;

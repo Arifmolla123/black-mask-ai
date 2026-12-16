@@ -1388,44 +1388,61 @@ public class JarvisService extends Service {
             if (voices == null || voices.isEmpty()) return;
             boolean wantFemale = getSharedPreferences("jarvis", MODE_PRIVATE)
                     .getBoolean("voice_female", true);
-            android.speech.tts.Voice best = null;
-            int bestScore = Integer.MIN_VALUE;
-            boolean genderFound = false;
+            // Rank every voice for this language, then TRY them in
+            // order (v4.9.78): a network female voice can silently
+            // fail setVoice offline and the engine falls back to a
+            // male default - that stray male line Arif heard. Only
+            // a voice that actually sets counts.
+            java.util.List<android.speech.tts.Voice> cands =
+                    new java.util.ArrayList<>();
             for (android.speech.tts.Voice v : voices) {
-                if (!v.getLocale().getLanguage().equals(locale.getLanguage())) continue;
-                int gender = voiceGender(v); // 1 female, -1 male, 0 unknown
-                if ((wantFemale && gender == 1) || (!wantFemale && gender == -1)) {
-                    genderFound = true;
+                if (v.getLocale().getLanguage().equals(locale.getLanguage())) {
+                    cands.add(v);
                 }
-                int score = v.getQuality();
-                if (!v.isNetworkConnectionRequired()) score += 1000;
-                if (wantFemale && gender == 1) score += 100000;
-                if (wantFemale && gender == -1) score -= 100000;
-                if (!wantFemale && gender == -1) score += 100000;
-                if (!wantFemale && gender == 1) score -= 100000;
-                // Prefer the exact country variant (bn-IN over bn-BD
-                // when speaking to Arif in India, etc.).
-                if (v.getLocale().getCountry().equals(locale.getCountry())) score += 100;
-                if (score > bestScore) { bestScore = score; best = v; }
             }
-            if (best != null) {
-                tts.setVoice(best);
-                // No gendered voice installed: nudge pitch toward
-                // the wanted voice instead of sounding plain male.
-                tts.setPitch(genderFound ? 1.0f : (wantFemale ? 1.2f : 0.9f));
-                if (!genderFound) {
-                    String key = "voice_gender_noted_" + locale.getLanguage();
-                    android.content.SharedPreferences p =
-                            getSharedPreferences("jarvis", MODE_PRIVATE);
-                    if (!p.getBoolean(key, false)) {
-                        p.edit().putBoolean(key, true).apply();
-                        sendLog("BLACK MASK", wantFemale
-                                ? "এই ভাষায় মেয়েদের গলা ফোনে নেই, তাই সবচেয়ে কাছের গলাটা ব্যবহার করছি।"
-                                : "এই ভাষায় ছেলেদের গলা ফোনে নেই, তাই সবচেয়ে কাছের গলাটা ব্যবহার করছি।");
-                    }
+            if (cands.isEmpty()) return;
+            cands.sort((a, b) -> voiceScore(b, locale, wantFemale)
+                    - voiceScore(a, locale, wantFemale));
+            android.speech.tts.Voice chosen = null;
+            for (android.speech.tts.Voice v : cands) {
+                if (tts.setVoice(v) == TextToSpeech.SUCCESS) {
+                    chosen = v;
+                    break;
                 }
+            }
+            if (chosen == null) return;
+            int gender = voiceGender(chosen);
+            boolean genderOk = wantFemale ? gender == 1 : gender == -1;
+            // No voice of the wanted gender actually settable:
+            // nudge pitch clearly toward it instead of plain male.
+            tts.setPitch(genderOk ? 1.0f : (wantFemale ? 1.35f : 0.85f));
+            String key = "voice_chosen_" + locale.getLanguage();
+            android.content.SharedPreferences p =
+                    getSharedPreferences("jarvis", MODE_PRIVATE);
+            if (!chosen.getName().equals(p.getString(key, ""))) {
+                p.edit().putString(key, chosen.getName()).apply();
+                sendLog("BLACK MASK", "🔊 Voice (" + locale.getLanguage()
+                        + "): " + chosen.getName()
+                        + (genderOk ? "" : wantFemale
+                            ? " — এই ভাষায় মেয়েদের গলা ফোনে নেই, কাছের গলাটা ব্যবহার করছি।"
+                            : " — এই ভাষায় ছেলেদের গলা ফোনে নেই, কাছের গলাটা ব্যবহার করছি।"));
             }
         } catch (Exception ignored) {}
+    }
+
+    private static int voiceScore(android.speech.tts.Voice v,
+                                  Locale locale, boolean wantFemale) {
+        int gender = voiceGender(v);
+        int score = v.getQuality();
+        if (!v.isNetworkConnectionRequired()) score += 1000;
+        if (wantFemale && gender == 1) score += 100000;
+        if (wantFemale && gender == -1) score -= 100000;
+        if (!wantFemale && gender == -1) score += 100000;
+        if (!wantFemale && gender == 1) score -= 100000;
+        if (v.getLocale().getCountry().equals(locale.getCountry())) {
+            score += 100;
+        }
+        return score;
     }
 
     /** 1 = female voice, -1 = male voice, 0 = unknown. */

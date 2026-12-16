@@ -404,8 +404,10 @@ public class SongRecognizer {
                     "Thik hai, chhod diya."));
             return true;
         }
-        // A fresh command instead of lyrics: let it run normally.
-        if (isSongAsk(text, text.toLowerCase(Locale.ENGLISH))) return false;
+        // A fresh command instead of lyrics: let it run normally
+        // (v4.9.78: any clearly unrelated command wins too).
+        if (isSongAsk(text, text.toLowerCase(Locale.ENGLISH))
+                || CompanyEmail.looksUnrelated(text)) return false;
         final Context appCtx = ctx.getApplicationContext();
         final String line = text.trim();
         reply.say(loc(style, "Wait a moment, let me think about those words.",
