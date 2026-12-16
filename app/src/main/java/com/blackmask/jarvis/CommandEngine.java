@@ -5034,7 +5034,11 @@ public class CommandEngine {
                             "I remember: ", "আমি মনে রেখেছি: ", "मुझे याद है: "));
                     for (int i = 0; i < all.size(); i++) {
                         if (i > 0) sb.append("; ");
-                        sb.append(all.get(i)[0]).append(": ").append(all.get(i)[1]);
+                        sb.append(all.get(i)[0]).append(": ");
+                        // Sensitive entries masked in the general list;
+                        // ask for that item specifically to hear it.
+                        sb.append(isSensitiveMemory(all.get(i)[0], all.get(i)[1])
+                                ? "•••" : all.get(i)[1]);
                     }
                     sb.append("।");
                     reply.say(sb.toString());
@@ -5247,6 +5251,17 @@ public class CommandEngine {
         return false;
     }
 
+    /** Password/PIN/banking entry? Masked on the Memories page and
+     * in the general list; specific recall still answers Arif. */
+    public static boolean isSensitiveMemory(String key, String value) {
+        String k = (key + " " + value).toLowerCase(Locale.ENGLISH);
+        String[] words = {"পাসওয়ার্ড", "password", "পিন", "pin", "ব্যাংক",
+                "bank", "অ্যাকাউন্ট", "account", "কার্ড", "card", "otp",
+                "ওটিপি", "cvv", "গোপন"};
+        for (String w : words) if (k.contains(w)) return true;
+        return false;
+    }
+
     private static boolean wordsOverlap(String a, String b) {
         int hit = 0, total = 0;
         for (String w : a.split(" ")) {
@@ -5283,11 +5298,10 @@ public class CommandEngine {
         if (text == null) return false;
         String clean = bnDigitsToEn(cleanMemoryText(text));
         if (clean.isEmpty() || clean.length() > 160) return false;
-        // Never auto-save secrets.
-        String[] secret = {"পাসওয়ার্ড", "password", "otp", "ওটিপি", "pin",
-                "পিন", "ব্যাংক", "bank", "account number", "কার্ড নম্বর",
-                "card number", "cvv"};
-        for (String w : secret) if (clean.contains(w)) return false;
+        // Arif's decision (2026-12-16): password/banking info he
+        // tells the app DOES save in memory like any other fact.
+        // Protection is masking on the Memories page + masked in
+        // the general list; specific recall still answers him.
         // Questions are recall, not facts.
         String[] qwords = {"কি ", "কী ", "কত", "কবে", "কোথায়", "কেন",
                 "what", "when", "where", "how", "क्या", "कब", "कितना"};
@@ -5375,8 +5389,10 @@ public class CommandEngine {
         if (isQuestion) return false;
 
         // Labelled personal fact, local patterns.
-        String[] labelWords = {"নম্বর", "জন্মদিন", "ঠিকানা", "বয়স", "ইমেল",
-                "গ্রাম", "শহর", "পছন্দ", "number", "birthday", "address",
+        String[] labelWords = {"পাসওয়ার্ড", "অ্যাকাউন্ট নম্বর", "কার্ড নম্বর",
+                "নম্বর", "জন্মদিন", "ঠিকানা", "বয়স", "ইমেল", "পিন",
+                "গ্রাম", "শহর", "পছন্দ", "password", "account number",
+                "card number", "number", "birthday", "address", "pin",
                 "age", "email", "नंबर", "जन्मदिन", "पता", "उम्र"};
         String label = null, value = null;
         // আমার/নতুন ... <label> (হলো/is/=) <value>; রহিমের <label> <value>
@@ -5439,7 +5455,8 @@ public class CommandEngine {
                         + "address or preference about the user or their people/things), "
                         + "reply EXACTLY one line: label: value - short label in "
                         + stylePromptName(st) + ", value copied exactly. "
-                        + "Never extract passwords, OTP or bank details. "
+                        + "Extract what he states, including password/banking "
+                        + "info he himself tells. "
                         + "If it is not such a fact, reply exactly: NONE.", 20));
                 String first = ans == null ? "" : ans.split("\n")[0].trim();
                 int colon = first.indexOf(':');

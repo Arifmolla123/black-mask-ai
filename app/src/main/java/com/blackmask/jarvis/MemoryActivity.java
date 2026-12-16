@@ -66,7 +66,20 @@ public class MemoryActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(4, 8, 4, 8);
             TextView tv = new TextView(this);
-            tv.setText(kv[0] + ": " + kv[1]);
+            // Password/PIN/banking entries masked by default;
+            // tap the row to reveal that entry (Arif's own data).
+            boolean sensitive = CommandEngine.isSensitiveMemory(kv[0], kv[1]);
+            tv.setText(sensitive ? kv[0] + ": •••  (tap to see)"
+                    : kv[0] + ": " + kv[1]);
+            if (sensitive) {
+                final String full = kv[0] + ": " + kv[1];
+                final String masked = kv[0] + ": •••  (tap to see)";
+                final boolean[] shown = {false};
+                tv.setOnClickListener(v -> {
+                    shown[0] = !shown[0];
+                    tv.setText(shown[0] ? full : masked);
+                });
+            }
             tv.setTextColor(0xffe8ecf1);
             tv.setTextSize(14);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
