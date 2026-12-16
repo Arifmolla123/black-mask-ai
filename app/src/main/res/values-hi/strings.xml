@@ -338,8 +338,5 @@
     <string name="tools_grp_phone">📱 फोन कंट्रोल</string>
     <string name="tools_grp_fun">❓ जानना और मज़ा</string>
     <string name="tools_grp_sos">🆘 आपातकाल और खोया फोन</string>
-    <string name="tools_screen_name">स्क्रीन पढ़कर सुनाना</string>
-    <string name="tools_screen_desc">स्क्रीन का सारा लिखा आवाज़ में पढ़ देगा</string>
     <string name="tools_ex_24">“स्क्रीन पढ़ो” — स्क्रीन का लिखा पढ़कर सुनाएगा</string>
-    <string name="screen_reader_hint">3 सेकंड में पढ़ना शुरू — जो ऐप पढ़वाना है वो खोलो</string>
 </resources>
