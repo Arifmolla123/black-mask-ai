@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.61</string>
+    <string name="footer">Black Mask AI  •  v4.9.62</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -313,6 +313,7 @@
     <string name="status_saver_change">ফোল্ডার বদলাও</string>
     <string name="status_saver_refresh">আবার দেখো</string>
     <string name="status_saver_empty">এখনো কোনো স্ট্যাটাস পাইনি। আগে WhatsApp-এ স্ট্যাটাস দেখো, তারপর এখানে এসো।</string>
+    <string name="status_saver_count">%1$dটি স্ট্যাটাস • %2$dটি ভিডিও</string>
     <string name="status_saver_loading">স্ট্যাটাস খুঁজছি...</string>
     <string name="status_saver_save">সেভ করো</string>
     <string name="status_saver_share">শেয়ার করো</string>

@@ -266,10 +266,35 @@ public class StatusSaverActivity extends Activity {
                 String name = c.getString(1);
                 String mime = c.getString(2);
                 long modified = c.isNull(3) ? 0 : c.getLong(3);
-                if (name == null || name.startsWith(".")) continue;
-                if (mime == null) mime = mimeFromName(name);
-                boolean image = mime.startsWith("image/");
-                boolean video = mime.startsWith("video/");
+                long size = c.isNull(4) ? -1 : c.getLong(4);
+                if (name == null) continue;
+                String lower = name.toLowerCase(Locale.ENGLISH);
+                // Skip only truly incomplete downloads; a present .mp4
+                // must always show (v4.9.62 video fix).
+                if (lower.endsWith(".tmp") || lower.endsWith(".part")
+                        || lower.endsWith(".crdownload")
+                        || lower.endsWith(".download")) continue;
+                if (size == 0) continue;
+                // The .Statuses folder is hidden and not media-indexed,
+                // so some providers report application/octet-stream (or
+                // nothing) for status videos. The file extension is
+                // authoritative whenever it names a known media type.
+                String extMime = mimeFromName(name);
+                boolean image;
+                boolean video;
+                if (extMime.startsWith("video/")) {
+                    video = true;
+                    image = false;
+                    mime = extMime;
+                } else if (extMime.startsWith("image/")) {
+                    image = true;
+                    video = false;
+                    mime = extMime;
+                } else {
+                    if (mime == null) mime = "";
+                    video = mime.startsWith("video/");
+                    image = mime.startsWith("image/");
+                }
                 if (!image && !video) continue;
                 Item it = new Item();
                 it.uri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
@@ -291,9 +316,12 @@ public class StatusSaverActivity extends Activity {
         if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
         if (n.endsWith(".png")) return "image/png";
         if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".gif")) return "image/gif";
         if (n.endsWith(".mp4")) return "video/mp4";
-        if (n.endsWith(".3gp")) return "video/3gpp";
+        if (n.endsWith(".3gp") || n.endsWith(".3gpp")) return "video/3gpp";
         if (n.endsWith(".mkv")) return "video/x-matroska";
+        if (n.endsWith(".mov")) return "video/quicktime";
+        if (n.endsWith(".webm")) return "video/webm";
         return "";
     }
 
@@ -303,12 +331,22 @@ public class StatusSaverActivity extends Activity {
             statusText.setText(R.string.status_saver_empty);
             return;
         }
-        statusText.setText(items.size() + " status");
+        int videos = 0;
+        for (Item item : items) if (item.video) videos++;
+        statusText.setText(getString(R.string.status_saver_count,
+                items.size(), videos));
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int cell = (screenW - dp(32) - dp(16)) / 3;
         for (Item item : items) {
             FrameLayout cellView = new FrameLayout(this);
             cellView.setBackgroundResource(R.drawable.rounded_card);
+            if (item.video) {
+                // Placeholder under the thumbnail: if frame extraction
+                // fails the tile still shows as a playable video.
+                TextView ph = text("▶", 34, 0xFFFF5C6C, true);
+                ph.setGravity(Gravity.CENTER);
+                cellView.addView(ph, new FrameLayout.LayoutParams(-1, -1));
+            }
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setTag(item.uri.toString());
