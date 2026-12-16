@@ -285,6 +285,29 @@ public class CommandEngine {
     // Phrases the recognizer often hears slightly wrong, and Bengali/Hindi
     // command phrases - all become the English form the dispatcher knows.
     private static final String[][] NORMALIZE_PHRASES = {
+            // Screen reader scope (v4.9.66): last / today's message only.
+            {"শেষ মেসেজটা পড়ো", "read screen last"},
+            {"শেষ মেসেজ পড়ো", "read screen last"},
+            {"শেষের মেসেজটা শোনাও", "read screen last"},
+            {"একটা মেসেজ শোনাও", "read screen last"},
+            {"shesh message ta poro", "read screen last"},
+            {"ekta message shonao", "read screen last"},
+            {"आखिरी मैसेज पढ़ो", "read screen last"},
+            {"आखिरी संदेश पढ़ो", "read screen last"},
+            {"aakhri message padho", "read screen last"},
+            {"read last message", "read screen last"},
+            {"last message", "read screen last"},
+            {"আজকের মেসেজ পড়ো", "read screen today"},
+            {"আজকের মেসেজ শোনাও", "read screen today"},
+            {"আজকেরগুলো শোনাও", "read screen today"},
+            {"আজকের গুলো শোনাও", "read screen today"},
+            {"ajker message poro", "read screen today"},
+            {"आज के मैसेज पढ़ो", "read screen today"},
+            {"आज के संदेश पढ़ो", "read screen today"},
+            {"aaj ke message padho", "read screen today"},
+            {"read today's messages", "read screen today"},
+            {"today's messages", "read screen today"},
+            {"todays messages", "read screen today"},
             // Screen reader verbatim (v4.9.66): explicit "read
             // everything exactly" -> "read screen verbatim". These
             // must come before the plain read-screen phrases.
@@ -836,8 +859,9 @@ public class CommandEngine {
             return true;
         }
         boolean verbatim = isVerbatimAsk(text, rawLow, t);
+        int scope = detectReadScope(text, rawLow, t);
         boolean readScreen = t.equals("read screen") || t.startsWith("read screen ")
-                || t.equals("read screen verbatim")
+                || t.equals("read screen verbatim") || scope != 0
                 || verbatim
                 || (text.contains("স্ক্রিন") && text.contains("পড়"))
                 || (text.contains("स्क्रीन") && text.contains("पढ़"))
@@ -846,7 +870,7 @@ public class CommandEngine {
                         || rawLow.contains("read")));
         if (readScreen) {
             readScreenAloud(ctx, lang, reply, verbatim,
-                    detectStyle(text, lang));
+                    detectStyle(text, lang), scope);
             return true;
         }
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
@@ -3048,7 +3072,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3824,7 +3848,7 @@ public class CommandEngine {
      * 3 Roman Bengali, 4 Roman Hindi.
      */
     public static void readScreenAloud(Context ctx, int lang, Reply reply,
-                                       boolean verbatim, int style) {
+                                       boolean verbatim, int style, int scope) {
         if (!BlackMaskAccessibilityService.isEnabled(ctx)
                 || !BlackMaskAccessibilityService.isRunning()) {
             reply.say(locStyle(style,
@@ -3868,6 +3892,22 @@ public class CommandEngine {
                 sb.append("Read the following screen text aloud NOW, in your own voice, ")
                   .append("exactly as written, in order, without summarizing, ")
                   .append("without adding anything, in the language of the text. ");
+            } else if (scope == 1) {
+                sb.append("The user asked for ONLY the last/latest message on the screen. ")
+                  .append("From the following screen text, find the newest message and ")
+                  .append("tell ONLY that one message, simply, in your own voice, in ")
+                  .append(stylePromptName(style))
+                  .append(" - the language the user is speaking. Do not tell older ")
+                  .append("messages, buttons or labels. ");
+            } else if (scope == 2) {
+                sb.append("The user asked for ONLY today's messages. From the following ")
+                  .append("screen text, use the visible date/time labels (Today / আজ / आज, ")
+                  .append("times) to pick out today's messages and tell only those, simply, ")
+                  .append("in your own voice, in ")
+                  .append(stylePromptName(style))
+                  .append(". If no date labels are visible so you cannot tell which are ")
+                  .append("today's, say so plainly and tell the latest few messages instead ")
+                  .append("of inventing dates. Do not tell older messages, buttons or labels. ");
             } else {
                 sb.append("The user asked what is on the screen. Explain the following ")
                   .append("screen text SIMPLY in your own voice, in ")
@@ -3914,7 +3954,7 @@ public class CommandEngine {
                     "स्क्रीन का लिखा हुबहू पढ़ रहा हूँ।",
                     "Screen er lekha hubohu porchi.",
                     "Screen ka likha hubahu padh raha hoon."));
-            speakVerbatim(ctx, lang, style, capped, truncated);
+            speakVerbatim(ctx, lang, style, scopedItems(capped, scope), truncated);
             return;
         }
         // Smart explain (default): needs net for the AI. Offline or
@@ -3926,7 +3966,8 @@ public class CommandEngine {
                     "नेट नहीं है, इसलिए आसान करके नहीं बता सकता। मुख्य लिखा हुबहू पढ़ रहा हूँ।",
                     "Net nei, tai shohoj kore bolte parchi na. Mul lekhagulo hubohu porchi.",
                     "Net nahi hai, isliye aasan karke nahi bata sakta. Mukhya likha hubahu padh raha hoon."));
-            speakVerbatim(ctx, lang, style, trimmedItems(capped), truncated);
+            speakVerbatim(ctx, lang, style,
+                    scopedItems(trimmedItems(capped), scope), truncated);
             return;
         }
         screenReadingActive = true;
@@ -3944,12 +3985,23 @@ public class CommandEngine {
             if (screenText.length() > 0) screenText.append("\n");
             screenText.append(it);
         }
+        String scopeRule = scope == 1
+                ? "The user asked for ONLY the last/latest message. Find the newest "
+                + "message in the text and tell ONLY that one message, simply. "
+                + "Do not tell older messages. "
+                : scope == 2
+                ? "The user asked for ONLY today's messages. Use the visible "
+                + "date/time labels (Today / আজ / आज, times) to pick out today's "
+                + "messages and tell only those, simply. If no date labels are "
+                + "visible so you cannot tell which are today's, say so plainly "
+                + "and tell the latest few messages instead of inventing dates. "
+                : "Explain the screen SIMPLY: what this screen is, and the main "
+                + "content or messages in a few short plain sentences (for a chat, "
+                + "say who said what in short). ";
         final String prompt = "You are Black Mask AI. Below is all the text visible on "
                 + "the user's phone screen, in reading order, one item per line. "
-                + "Explain the screen SIMPLY to the user, speaking naturally: what "
-                + "this screen is, and the main content or messages in a few short "
-                + "plain sentences (for a chat, say who said what in short). Skip "
-                + "buttons, menus, labels and repeated words unless they really "
+                + scopeRule
+                + "Skip buttons, menus, labels and repeated words unless they really "
                 + "matter. Do not read the text word by word. If a line mentions a "
                 + "password box, only say there is a password box if it matters. "
                 + "Reply ONLY in " + stylePromptName(style) + ", no other language, "
@@ -3987,7 +4039,8 @@ public class CommandEngine {
                         "AI से संपर्क नहीं हुआ, इसलिए मुख्य लिखा हुबहू पढ़ रहा हूँ।",
                         "AI er sathe jogajog holo na, tai mul lekhagulo hubohu porchi.",
                         "AI se sampark nahi hua, isliye mukhya likha hubahu padh raha hoon."));
-                speakVerbatim(appCtx, lang, style, trimmedItems(capped), truncF);
+                speakVerbatim(appCtx, lang, style,
+                        scopedItems(trimmedItems(capped), scope), truncF);
                 return;
             }
             if (clean.length() > 1200) clean = clean.substring(0, 1200);
@@ -4066,6 +4119,57 @@ public class CommandEngine {
         if (cur.length() > 0) chunks.add(cur.toString());
         if (chunks.isEmpty()) chunks.add(text);
         return chunks;
+    }
+
+    /** Read scope (v4.9.66): 0 whole screen, 1 last message only,
+     * 2 today's messages only. */
+    private static int detectReadScope(String text, String rawLow, String t) {
+        if (t.equals("read screen last")) return 1;
+        if (t.equals("read screen today")) return 2;
+        String[] last = {"শেষ মেসেজ", "শেষের মেসেজ", "একটা মেসেজ শোনাও",
+                "आखिरी मैसेज", "आखिरी संदेश", "last message",
+                "shesh message", "ekta message", "aakhri message"};
+        for (String w : last) {
+            if (text.contains(w) || rawLow.contains(w)) return 1;
+        }
+        String[] today = {"আজকের মেসেজ", "আজকেরগুলো", "আজকের গুলো",
+                "आज के मैसेज", "आज के संदेश", "today's message",
+                "todays message", "ajker message", "aaj ke message"};
+        for (String w : today) {
+            if (text.contains(w) || rawLow.contains(w)) return 2;
+        }
+        return 0;
+    }
+
+    /** Verbatim/fallback scope trim: last = last meaningful item(s);
+     * today = items after a visible Today/আজ/आज label, else last few. */
+    private static List<String> scopedItems(List<String> items, int scope) {
+        if (scope == 0 || items.isEmpty()) return items;
+        if (scope == 1) {
+            // Last item, plus the one before it when it looks like a
+            // sender name/time belonging to that message.
+            List<String> out = new ArrayList<>();
+            int n = items.size();
+            if (n >= 2 && items.get(n - 2).length() <= 30) out.add(items.get(n - 2));
+            out.add(items.get(n - 1));
+            return out;
+        }
+        // scope == 2 (today)
+        String[] labels = {"today", "আজ", "आज"};
+        int at = -1;
+        for (int i = 0; i < items.size(); i++) {
+            String low = items.get(i).trim().toLowerCase(Locale.ENGLISH);
+            for (String w : labels) {
+                if (low.equals(w) || low.startsWith(w + " ")
+                        || low.startsWith(w + ",")) { at = i; break; }
+            }
+            if (at >= 0) break;
+        }
+        if (at >= 0 && at + 1 < items.size()) {
+            return new ArrayList<>(items.subList(at + 1, items.size()));
+        }
+        int from = Math.max(0, items.size() - 5);
+        return new ArrayList<>(items.subList(from, items.size()));
     }
 
     /** Explicit verbatim ask? ("হুবহু পড়ো", "read everything") */
