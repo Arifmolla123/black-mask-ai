@@ -5491,8 +5491,14 @@ public class CommandEngine {
         // Plain English command (incl. Live tool "read screen"):
         // English words present -> English; else Settings language.
         if (low.contains("read") || low.contains("screen")
-                || low.contains("explain")) {
-            return liveToolCallInProgress ? fallbackLang : 0;
+                || low.contains("explain")
+                || low.contains("identify song")
+                || low.contains("recognize song")) {
+            // v4.9.75: Live relayed 'identify song' in English, so
+            // every song line came back English in an English voice
+            // even when Arif asked in Bengali. Canonical tool words
+            // fall back to his Settings language instead.
+            return fallbackLang;
         }
         return fallbackLang;
     }
