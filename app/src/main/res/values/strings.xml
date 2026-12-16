@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.62</string>
+    <string name="footer">Black Mask AI  •  v4.9.63</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -322,4 +322,20 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="status_saver_save_fail">Could not save. Try again.</string>
     <string name="status_saver_share_fail">Could not share this status.</string>
     <string name="status_saver_folder_hint">Pick this folder: Android › media › com.whatsapp › WhatsApp › Media › .Statuses</string>
+    <string name="tools_header">🧰 Tools</string>
+    <string name="tools_subtitle">All the useful things in one place — tap any card</string>
+    <string name="tools_section_tools">ALL TOOLS</string>
+    <string name="tools_status_desc">Save WhatsApp status photos and videos to your gallery</string>
+    <string name="tools_memory_desc">See, add or delete what the AI remembers for you</string>
+    <string name="tools_sms_name">SMS at a set time</string>
+    <string name="tools_sms_desc">Pick a number and time — the SMS sends itself</string>
+    <string name="tools_quick_desc">Tap one and that work happens right away</string>
+    <string name="tools_voice_title">🎤 Things you can say</string>
+    <string name="tools_voice_desc">Tap the orb on Home and say it like this</string>
+    <string name="tools_grp_call">📞 Calls and messages</string>
+    <string name="tools_grp_music">🎵 Songs and video</string>
+    <string name="tools_grp_time">⏰ Time and reminders</string>
+    <string name="tools_grp_phone">📱 Phone controls</string>
+    <string name="tools_grp_fun">❓ Knowing and fun</string>
+    <string name="tools_grp_sos">🆘 Emergency and lost phone</string>
 </resources>

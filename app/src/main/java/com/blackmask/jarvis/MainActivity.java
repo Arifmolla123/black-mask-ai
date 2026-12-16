@@ -413,13 +413,36 @@ public class MainActivity extends Activity {
         refreshSmsScheduleLabels();
 
         // Memory page (v4.9.43): its own page, so a bug there cannot
-        // touch the main screens.
-        Button memoryBtn = findViewById(R.id.memoryBtn);
+        // touch the main screens. (v4.9.63: the Tools entries are
+        // explanation cards now, not plain buttons - same actions.)
+        View memoryBtn = findViewById(R.id.memoryBtn);
         memoryBtn.setOnClickListener(v -> startActivity(new Intent(this, MemoryActivity.class)));
 
         // WhatsApp Status Saver (v4.9.61): its own page.
-        Button statusSaverBtn = findViewById(R.id.statusSaverBtn);
+        View statusSaverBtn = findViewById(R.id.statusSaverBtn);
         statusSaverBtn.setOnClickListener(v -> startActivity(new Intent(this, StatusSaverActivity.class)));
+
+        // Scheduled SMS card (v4.9.63): the form stays folded inside
+        // its card so the Tools page reads as a simple list; tapping
+        // the card header opens/closes the same form as before. If a
+        // schedule is already set, start open so it stays visible.
+        View smsForm = findViewById(R.id.smsForm);
+        TextView smsCardArrow = findViewById(R.id.smsCardArrow);
+        View smsCardHeader = findViewById(R.id.smsCardHeader);
+        if (prefs.getBoolean("sms_scheduled", false)) {
+            smsForm.setVisibility(View.VISIBLE);
+            smsCardArrow.setText("⌄");
+        }
+        smsCardHeader.setOnClickListener(v -> {
+            boolean open = smsForm.getVisibility() != View.VISIBLE;
+            smsForm.setVisibility(open ? View.VISIBLE : View.GONE);
+            smsCardArrow.setText(open ? "⌄" : "›");
+            if (open) {
+                // Bring the opened form into view above the keyboard/nav.
+                ScrollView toolsScroll = findViewById(R.id.toolsScroll);
+                toolsScroll.post(() -> toolsScroll.smoothScrollTo(0, smsCardHeader.getTop()));
+            }
+        });
 
         // Suggestion chips: tap one and its text runs as a command.
         View.OnClickListener chipClick = v -> {
