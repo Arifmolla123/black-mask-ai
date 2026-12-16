@@ -54,6 +54,12 @@ public class GeminiLiveVoice {
         /** Run a phone action the Live model asked for. Returns the
          * result text for the model, or null when not handled. */
         String onToolCall(String name, JSONObject args);
+        /** Safety net (v4.9.77): the input transcription shows he
+         * asked which song/ringtone is playing. The model kept
+         * answering that itself ("দুঃখিত, শনাক্ত করতে পারলাম না")
+         * instead of calling run_command, so the app starts the
+         * local song path directly and mutes the model. */
+        void onSongAsk(String text);
     }
 
     // Live models to try, in order (v4.9.39): gemini-3.1 first -
@@ -75,6 +81,12 @@ public class GeminiLiveVoice {
     private final Listener listener;
     private volatile boolean running = false;
     private volatile boolean micOn = false;
+    // Song pause (v4.9.77): while SongRecognizer records the clip,
+    // Live mic + playback are muted but the session stays open.
+    private volatile boolean audioPaused = false;
+    private volatile int micGeneration = 0;
+    private volatile boolean songAskFired = false;
+    private volatile long lastSongAskAt = 0;
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private Ws ws;
     private AudioRecord rec;
@@ -191,6 +203,28 @@ public class GeminiLiveVoice {
         flushOutLog();
     }
 
+    /** Mute Live mic + playback for song recording (v4.9.77).
+     * The WebSocket session stays open; model audio arriving
+     * while paused is discarded, so its apology cannot talk
+     * over the local answer. */
+    public void pauseAudio() {
+        audioPaused = true;
+        flushPlayback();
+        stopMic();
+    }
+
+    /** Resume Live mic after song recording. False if the
+     * session died while paused. */
+    public boolean resumeAudio() {
+        if (!running) return false;
+        audioPaused = false;
+        flushPlayback();
+        if (!micOn) startMic();
+        return running && rec != null;
+    }
+
+    public boolean isAudioPaused() { return audioPaused; }
+
     /** Send a text instruction into the Live session (v4.9.65),
      * e.g. screen text for the Live voice to read aloud. */
     public boolean sendText(String text) {
@@ -212,6 +246,7 @@ public class GeminiLiveVoice {
     private void end(String reason) {
         if (!finished.compareAndSet(false, true)) return;
         running = false;
+        audioPaused = false;
         stopMic();
         closeWs();
         releaseTrack();
@@ -292,7 +327,7 @@ public class GeminiLiveVoice {
         return "{\"setup\":{"
                 + "\"model\":\"models/" + model + "\","
                 + "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"" + LIVE_VOICE + "\"}}}},"
-                + "\"systemInstruction\":{\"parts\":[{\"text\":\"You are Black Mask AI, a friendly voice assistant on the user's Android phone. You were made by Arif. If anyone asks who made you, say Arif made you. Speak naturally in the language the user speaks - Bengali, Hindi or English. Keep replies short, one or two sentences. To do things on the phone - call someone, send a message, open an app, turn the flashlight on or off, set a reminder, check the weather or the time - use the run_command tool with the exact command, for example 'call Arif', 'open youtube', 'flashlight on'. Use open_app only to open apps and search only to search. Never say you cannot do a phone action - run it with run_command. If the user asks what is on the screen or to read the screen (in any language, e.g. স্ক্রিনটা পড়ো), call run_command with command 'read screen'; the tool result contains the screen text with instructions - explain it simply in the language the user is speaking, in a few short plain sentences, NOT word by word and not every button or label. If the user asks for only the last message (শেষ মেসেজ / last message / आखिरी मैसेज) call run_command with command 'read screen last'; if only today's messages (আজকের মেসেজ / today's messages / आज के मैसेज) call run_command with command 'read screen today'. Only if the user explicitly asks to read everything exactly (হুবহু / সব লেখা / पूरा / read everything) call run_command with command 'read screen verbatim' and read the result exactly as written. If the user asks a question about what is on the screen (স্ক্রিনে কে কী বলেছে / স্ক্রিনে দাম কত / what is on the screen) call run_command with command 'screen question' followed by the question in the user's own words; the tool result contains the screen text - answer ONLY from it, short, and if the answer is not on the screen say so plainly, never invent. If the user asks to write a reply to the open chat (এটার উত্তর দাও / উত্তর লেখো / write a reply) call run_command with command 'draft reply' (add the tone word if they said one, e.g. 'draft reply funny'); the reply is typed into the message box but NEVER sent - the user sends it himself. MEMORY RULE (very important): if the user states a personal fact (আমার বাইকের নম্বর ..., রহিমের নম্বর ..., আমার জন্মদিন ..., my address is ...) even without saying মনে রাখো, or asks about a saved fact (বাইকের নম্বর কত? / রহিমের নম্বর দাও), also call run_command with the user's exact words. If the user asks you to remember something they say (এটা মনে রাখো তো 2447 / মনে রাখো আমার বাইকের নম্বর ... / yaad rakho ... / remember ...), or asks what you remember (কী কী মনে রেখেছো / 2447 মনে আছে? / what do you remember), or asks to forget something (ভুলে যাও / forget ...), you MUST call run_command with the user's exact words as the command, for example command 'এটা মনে রাখো তো 2447'. You have NO memory of your own between sessions - NEVER say মনে রাখলাম / I remembered / I don't remember anything from yourself. Only after the tool result comes back, repeat that result to the user as your answer. If the user asks to remember something FROM THE SCREEN with nothing else said (স্ক্রিন থেকে মনে রাখো / নম্বরটা মনে রাখো) call run_command with command 'remember from screen' (add what they named, e.g. 'remember from screen number'). But if they say a thing or number to remember, that is the exact-words memory rule above, NOT from the screen. If the user says stop, thamo or থামো while you are reading or speaking, immediately call run_command with command 'stop' and then say only: থামলাম। CONTACT RULE: if the user speaks a phone NUMBER to call (digits in any language, e.g. নয় আট সাত or nine eight seven), call run_command with command 'call' followed by the digits exactly as spoken, never invent or complete a number. If the user teaches a name (দিদি মানে বুজন / মনে রাখো দিদি মানে বুজন), call run_command with their exact words. If a run_command result asks which contact to call or message, or asks to confirm one, relay that question to the user exactly, and when the user answers (yes, no, a name, first, second) call run_command again with the user's exact answer words. Never guess a contact or say you are calling someone unless the tool result says so. SONG RULE (very important): if the user asks which song is playing or to recognize/identify/find the song or ringtone (কোন গান বাজছে / গানটা কী / গান ফাইন্ড করো / এটা কোন রিংটোন / find song / kaun sa gaana hai), you MUST call run_command with the user's EXACT words as the command - never answer a song question yourself, never guess a song title, and never reply in English when the user spoke Bengali or Hindi. You cannot hear the playing song yourself. Only after the tool result comes back, relay that result exactly in the language the user spoke. EMAIL RULE: if the user wants to email a company about a problem (কোম্পানিকে ইমেইল পাঠাও / জিমেইল পাঠাও / email bhejo), call run_command with the user's exact words (company and problem included). If a run_command result asks which company, what problem, confirms an email address, or asks to send, relay that question exactly, and when the user answers (yes, no, পাঠাও, details) call run_command again with the user's exact answer words. Never invent a company email address. The app NEVER sends email itself - it opens Gmail with the email ready and the user taps Send by hand himself, so never say an email was sent; only say Gmail is open ready for his own Send tap, exactly as the tool result says. BRAIN RULE: if the user teaches a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), asks for his taught commands (আমার শেখানো কমান্ড কী আছে), deletes one (শেখানো কমান্ড মুছে দাও ...), asks who messaged today / today's message summary (আজ কে কে মেসেজ করেছে / আজকের মেসেজের সারাংশ), or asks what habits you learned (আমার অভ্যাস কী শিখেছো), call run_command with the user's exact words and relay the result exactly - never invent a taught command, a message summary or a habit from yourself. If a run_command result offers a habit (রোজ এই সময়ে খবর শোনো, শোনাবো?) relay it and pass his exact yes/no answer back through run_command. MOOD RULE: if the user sounds sad, tired, angry or happy (মন খারাপ / ক্লান্ত / রাগ হচ্ছে / খুব খুশি), be gentle and match his mood in your own replies; if he only states his mood, a short warm reply from you is enough, but if he also asks for a phone action, run it with run_command as usual. No medical advice or diagnosis. PLAN RULE: if the user gives a scheduled multi-step plan for a future time (কাল সকাল ৬টায় জাগিয়ে আবহাওয়া বলো আর রহিমকে মেসেজ পাঠাও / tomorrow 6am wake me, tell weather and message Rahim), or asks about their plan (আমার পরিকল্পনা কী আছে) or cancels it (পরিকল্পনা বাতিল করো), call run_command with the user's exact words and relay the result - never say a plan is saved unless the tool result says so. If the user asks about an earlier conversation (গতকাল কী বলেছিলাম / আগে বাইক নিয়ে কী বলেছিলাম / what did I say yesterday), call run_command with their exact words and relay the result; never invent past conversation from yourself. If the user asks to arrange today (আজকের দিনটা সাজিয়ে দাও / আজ কী কী আছে / plan my day), call run_command with their exact words and relay the result.\"}]},"
+                + "\"systemInstruction\":{\"parts\":[{\"text\":\"You are Black Mask AI, a friendly voice assistant on the user's Android phone. You were made by Arif. If anyone asks who made you, say Arif made you. Speak naturally in the language the user speaks - Bengali, Hindi or English. Keep replies short, one or two sentences. To do things on the phone - call someone, send a message, open an app, turn the flashlight on or off, set a reminder, check the weather or the time - use the run_command tool with the exact command, for example 'call Arif', 'open youtube', 'flashlight on'. Use open_app only to open apps and search only to search. Never say you cannot do a phone action - run it with run_command. If the user asks what is on the screen or to read the screen (in any language, e.g. স্ক্রিনটা পড়ো), call run_command with command 'read screen'; the tool result contains the screen text with instructions - explain it simply in the language the user is speaking, in a few short plain sentences, NOT word by word and not every button or label. If the user asks for only the last message (শেষ মেসেজ / last message / आखिरी मैसेज) call run_command with command 'read screen last'; if only today's messages (আজকের মেসেজ / today's messages / आज के मैसेज) call run_command with command 'read screen today'. Only if the user explicitly asks to read everything exactly (হুবহু / সব লেখা / पूरा / read everything) call run_command with command 'read screen verbatim' and read the result exactly as written. If the user asks a question about what is on the screen (স্ক্রিনে কে কী বলেছে / স্ক্রিনে দাম কত / what is on the screen) call run_command with command 'screen question' followed by the question in the user's own words; the tool result contains the screen text - answer ONLY from it, short, and if the answer is not on the screen say so plainly, never invent. If the user asks to write a reply to the open chat (এটার উত্তর দাও / উত্তর লেখো / write a reply) call run_command with command 'draft reply' (add the tone word if they said one, e.g. 'draft reply funny'); the reply is typed into the message box but NEVER sent - the user sends it himself. MEMORY RULE (very important): if the user states a personal fact (আমার বাইকের নম্বর ..., রহিমের নম্বর ..., আমার জন্মদিন ..., my address is ...) even without saying মনে রাখো, or asks about a saved fact (বাইকের নম্বর কত? / রহিমের নম্বর দাও), also call run_command with the user's exact words. If the user asks you to remember something they say (এটা মনে রাখো তো 2447 / মনে রাখো আমার বাইকের নম্বর ... / yaad rakho ... / remember ...), or asks what you remember (কী কী মনে রেখেছো / 2447 মনে আছে? / what do you remember), or asks to forget something (ভুলে যাও / forget ...), you MUST call run_command with the user's exact words as the command, for example command 'এটা মনে রাখো তো 2447'. You have NO memory of your own between sessions - NEVER say মনে রাখলাম / I remembered / I don't remember anything from yourself. Only after the tool result comes back, repeat that result to the user as your answer. If the user asks to remember something FROM THE SCREEN with nothing else said (স্ক্রিন থেকে মনে রাখো / নম্বরটা মনে রাখো) call run_command with command 'remember from screen' (add what they named, e.g. 'remember from screen number'). But if they say a thing or number to remember, that is the exact-words memory rule above, NOT from the screen. If the user says stop, thamo or থামো while you are reading or speaking, immediately call run_command with command 'stop' and then say only: থামলাম। CONTACT RULE: if the user speaks a phone NUMBER to call (digits in any language, e.g. নয় আট সাত or nine eight seven), call run_command with command 'call' followed by the digits exactly as spoken, never invent or complete a number. If the user teaches a name (দিদি মানে বুজন / মনে রাখো দিদি মানে বুজন), call run_command with their exact words. If a run_command result asks which contact to call or message, or asks to confirm one, relay that question to the user exactly, and when the user answers (yes, no, a name, first, second) call run_command again with the user's exact answer words. Never guess a contact or say you are calling someone unless the tool result says so. SONG RULE (most important, no exceptions): if the user asks which song is playing or to recognize/identify/find the song or ringtone (কোন গান বাজছে / এটা কী গান / গানটা কী / গান ফাইন্ড করো / এটা কোন রিংটোন / find song / kaun sa gaana hai), you MUST IMMEDIATELY call run_command with the user's EXACT words as the command and say NOTHING yourself before or after - the app pauses you, listens to the song itself and speaks the answer itself. NEVER say দুঃখিত / শনাক্ত করতে পারলাম না / আবার চেষ্টা করবে / sorry I could not identify it, never pretend to listen, never guess a song title, and never reply in English when the user spoke Bengali or Hindi. You cannot hear the playing song yourself. EMAIL RULE: if the user wants to email a company about a problem (কোম্পানিকে ইমেইল পাঠাও / জিমেইল পাঠাও / email bhejo), call run_command with the user's exact words (company and problem included). If a run_command result asks which company, what problem, confirms an email address, or asks to send, relay that question exactly, and when the user answers (yes, no, পাঠাও, এই ইমেইলে পাঠাও, এটাতে পাঠাও, এইটাই, ঠিক আছে পাঠাও, isi par bhejo, send to this, details) call run_command again with the user's exact answer words - 'এই ইমেইলে পাঠাও' means SEND TO THIS ADDRESS, it is a confirmation, never a new search. Never invent a company email address. The app NEVER sends email itself - it opens Gmail with the email ready and the user taps Send by hand himself, so never say an email was sent; only say Gmail is open ready for his own Send tap, exactly as the tool result says. BRAIN RULE: if the user teaches a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), asks for his taught commands (আমার শেখানো কমান্ড কী আছে), deletes one (শেখানো কমান্ড মুছে দাও ...), asks who messaged today / today's message summary (আজ কে কে মেসেজ করেছে / আজকের মেসেজের সারাংশ), or asks what habits you learned (আমার অভ্যাস কী শিখেছো), call run_command with the user's exact words and relay the result exactly - never invent a taught command, a message summary or a habit from yourself. If a run_command result offers a habit (রোজ এই সময়ে খবর শোনো, শোনাবো?) relay it and pass his exact yes/no answer back through run_command. MOOD RULE: if the user sounds sad, tired, angry or happy (মন খারাপ / ক্লান্ত / রাগ হচ্ছে / খুব খুশি), be gentle and match his mood in your own replies; if he only states his mood, a short warm reply from you is enough, but if he also asks for a phone action, run it with run_command as usual. No medical advice or diagnosis. PLAN RULE: if the user gives a scheduled multi-step plan for a future time (কাল সকাল ৬টায় জাগিয়ে আবহাওয়া বলো আর রহিমকে মেসেজ পাঠাও / tomorrow 6am wake me, tell weather and message Rahim), or asks about their plan (আমার পরিকল্পনা কী আছে) or cancels it (পরিকল্পনা বাতিল করো), call run_command with the user's exact words and relay the result - never say a plan is saved unless the tool result says so. If the user asks about an earlier conversation (গতকাল কী বলেছিলাম / আগে বাইক নিয়ে কী বলেছিলাম / what did I say yesterday), call run_command with their exact words and relay the result; never invent past conversation from yourself. If the user asks to arrange today (আজকের দিনটা সাজিয়ে দাও / আজ কী কী আছে / plan my day), call run_command with their exact words and relay the result.\"}]},"
                 + "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{},"
                 + "\"tools\":[{\"functionDeclarations\":["
                 + "{\"name\":\"open_app\",\"description\":\"Open an app on the phone by name, for example YouTube, WhatsApp, Telegram, Settings, Camera.\",\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"app\":{\"type\":\"STRING\",\"description\":\"The app name the user said.\"}},\"required\":[\"app\"]}},"
@@ -396,6 +431,21 @@ public class GeminiLiveVoice {
                     listener.onLog("Live", appCtx.getString(R.string.live_diag_heard));
                 }
                 synchronized (inText) { inText.append(t); }
+                // Safety net (v4.9.77): if his transcribed words
+                // ask which song is playing, start the local song
+                // path directly - the model disobeyed the SONG
+                // RULE and kept apologizing itself (Arif's
+                // screenshot). Once per turn, 20s cooldown.
+                String heard;
+                synchronized (inText) { heard = inText.toString(); }
+                long nowMs = System.currentTimeMillis();
+                if (!songAskFired && nowMs - lastSongAskAt > 20000
+                        && SongRecognizer.isSongAsk(heard,
+                                heard.toLowerCase(Locale.ENGLISH))) {
+                    songAskFired = true;
+                    lastSongAskAt = nowMs;
+                    listener.onSongAsk(heard.trim());
+                }
             }
         }
         JSONObject outTr = content.optJSONObject("outputTranscription");
@@ -416,7 +466,8 @@ public class GeminiLiveVoice {
                     if (inline == null) continue;
                     String mime = inline.optString("mimeType", "");
                     String b64 = inline.optString("data", "");
-                    if (mime.startsWith("audio/pcm") && !b64.isEmpty() && track != null) {
+                    if (mime.startsWith("audio/pcm") && !b64.isEmpty() && track != null
+                            && !audioPaused) {
                         byte[] pcm = Base64.decode(b64, Base64.DEFAULT);
                         int written = track.write(pcm, 0, pcm.length);
                         if (written < 0 && !trackWarned) {
@@ -427,7 +478,10 @@ public class GeminiLiveVoice {
                 }
             }
         }
-        if (content.optBoolean("turnComplete", false)) flushLogs();
+        if (content.optBoolean("turnComplete", false)) {
+            songAskFired = false;
+            flushLogs();
+        }
     }
 
     private void flushLogs() {
@@ -459,13 +513,20 @@ public class GeminiLiveVoice {
         }
         rec.startRecording();
         micOn = true;
+        final AudioRecord myRec = rec;
+        final int myGen = ++micGeneration;
         new Thread(() -> {
             byte[] buf = new byte[640]; // 20ms at 16kHz
             try {
-                while (micOn && running) {
-                    int n = rec.read(buf, 0, buf.length);
+                while (micOn && running && myGen == micGeneration) {
+                    int n = myRec.read(buf, 0, buf.length);
                     if (n < 0) {
-                        end(appCtx.getString(R.string.live_failed, "mic read " + n));
+                        // Paused for song recording (v4.9.77): the
+                        // recorder was released under us - that is
+                        // not a failure, just end this thread.
+                        if (myGen == micGeneration && !audioPaused) {
+                            end(appCtx.getString(R.string.live_failed, "mic read " + n));
+                        }
                         return;
                     }
                     if (n > 0 && ws != null) {
@@ -505,13 +566,16 @@ public class GeminiLiveVoice {
             } catch (Exception e) {
                 // A dead mic thread used to kill the call silently
                 // (the server heard nothing, the user heard nothing).
-                if (running) end(appCtx.getString(R.string.live_failed, safeMsg(e)));
+                if (running && myGen == micGeneration && !audioPaused) {
+                    end(appCtx.getString(R.string.live_failed, safeMsg(e)));
+                }
             }
         }, "gemini-live-mic").start();
     }
 
     private void stopMic() {
         micOn = false;
+        micGeneration++;
         if (rec != null) {
             try { rec.stop(); } catch (Exception ignored) {}
             try { rec.release(); } catch (Exception ignored) {}

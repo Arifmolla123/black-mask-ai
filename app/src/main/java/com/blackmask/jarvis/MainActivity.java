@@ -329,6 +329,7 @@ public class MainActivity extends Activity {
         wireCheck(R.id.screeningCheck, "screening", true);
         // Strong brain (v4.9.74): habit learning + phone guardian,
         // both on by default, he can switch either off.
+        wireCheck(R.id.femaleVoiceCheck, "voice_female", true);
         wireCheck(R.id.habitCheck, "habit_learning", true);
         wireCheck(R.id.guardianCheck, "phone_guardian", true);
         Button notifAccessBtn = findViewById(R.id.notifAccessBtn);

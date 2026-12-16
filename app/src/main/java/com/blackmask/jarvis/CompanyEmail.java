@@ -86,25 +86,145 @@ public class CompanyEmail {
                 || text.contains("কোম্পানি") || l.contains("company");
     }
 
+    /** Confirmation (v4.9.77): "এই ইমেইলে পাঠাও" used to restart
+     * the search because it contains ইমেইল+পাঠাও and isYes only
+     * matched bare words. Any send/this-address phrase confirms. */
     private static boolean isYes(String text) {
         String l = text.toLowerCase(Locale.ENGLISH).trim();
-        return l.equals("হ্যাঁ") || l.equals("হ্যা") || l.equals("পাঠাও")
-                || l.equals("পাঠা") || l.equals("ঠিক আছে") || l.equals("yes")
-                || l.equals("ok") || l.equals("okay") || l.equals("send")
-                || l.equals("haan") || l.equals("ha") || l.equals("bhejo")
-                || l.equals("pathao") || text.trim().equals("हाँ")
-                || text.trim().equals("भेजो") || l.startsWith("হ্যাঁ ")
-                || l.startsWith("yes ") || l.contains("পাঠিয়ে দাও")
-                || l.contains("pathiye dao");
+        String t = text.trim();
+        if (t.contains("পাঠাবো না") || t.contains("পাঠাইও না")
+                || t.contains("না পাঠাও") || l.contains("mat bhejo")
+                || l.contains("don't send") || l.contains("do not send")) {
+            return false;
+        }
+        return t.equals("হ্যাঁ") || t.equals("হ্যা") || t.equals("পাঠাও")
+                || t.equals("পাঠা") || t.contains("পাঠাও")
+                || t.contains("পাঠিয়ে দাও") || t.contains("পাঠিয়ে দে")
+                || t.contains("এই ইমেইলে") || t.contains("এই মেইলে")
+                || t.contains("এটাতে") || t.contains("এইটাই")
+                || t.contains("এই ঠিকানায়") || t.contains("ওই ঠিকানায়")
+                || t.contains("ঠিক আছে") || t.startsWith("হ্যাঁ")
+                || t.contains("হ্যাঁ পাঠা") || t.contains("লিখে দাও")
+                || t.contains("লেখো") && t.contains("ইমেইল")
+                || t.equals("हाँ") || t.contains("भेजो") || t.contains("इसी पर")
+                || t.contains("इस पर भेज") || t.contains("ठीक है")
+                || l.equals("yes") || l.equals("ok") || l.equals("okay")
+                || l.equals("send") || l.contains("send to this")
+                || l.contains("send it") || l.contains("this one")
+                || l.contains("isi par") || l.contains("is par bhejo")
+                || l.contains("haan") || l.contains("bhejo")
+                || l.contains("pathao") || l.contains("pathiye dao")
+                || l.startsWith("yes ");
     }
 
     private static boolean isNo(String text) {
         String l = text.toLowerCase(Locale.ENGLISH).trim();
-        return l.equals("না") || l.equals("no") || l.equals("বাদ দাও")
-                || l.equals("বাদ") || l.equals("cancel") || l.equals("nahi")
-                || l.equals("na") || l.equals("থাক") || l.equals("thak")
-                || text.trim().equals("नहीं")
+        String t = text.trim();
+        return t.equals("না") || t.contains("পাঠাবো না")
+                || t.contains("পাঠাইও না") || t.contains("না পাঠাও")
+                || l.equals("no") || t.equals("বাদ দাও")
+                || t.equals("বাদ") || l.equals("cancel") || l.equals("nahi")
+                || l.equals("na") || t.equals("থাক") || l.equals("thak")
+                || l.contains("mat bhejo") || l.contains("don't send")
+                || t.equals("नहीं") || t.contains("मत भेजो")
                 || CommandEngine.isStopWord(text);
+    }
+
+    /** Company name aliases (v4.9.77 smart Gmail): he says জিও,
+     * এয়ারটেল, ফ্লিপকার্ট - understand the company anyway. */
+    private static final String[][] COMPANY_ALIASES = {
+            {"জিও", "Jio"}, {"jio", "Jio"},
+            {"এয়ারটেল", "Airtel"}, {"airtel", "Airtel"},
+            {"ফ্লিপকার্ট", "Flipkart"}, {"flipkart", "Flipkart"},
+            {"অ্যামাজন", "Amazon"}, {"আমাজন", "Amazon"}, {"amazon", "Amazon"},
+            {"বিকাশ", "bKash"}, {"bkash", "bKash"},
+            {"নগদ", "Nagad"}, {"nagad", "Nagad"},
+            {"পেটিএম", "Paytm"}, {"paytm", "Paytm"},
+            {"ফোনপে", "PhonePe"}, {"phonepe", "PhonePe"},
+            {"গুগল", "Google"}, {"google", "Google"},
+            {"ইউটিউব", "YouTube"}, {"youtube", "YouTube"},
+            {"হোয়াটসঅ্যাপ", "WhatsApp"}, {"whatsapp", "WhatsApp"},
+            {"ফেসবুক", "Facebook"}, {"facebook", "Facebook"},
+            {"ইনস্টাগ্রাম", "Instagram"}, {"instagram", "Instagram"},
+            {"এসবিআই", "SBI"}, {"sbi", "SBI"},
+            {"ভোডাফোন", "Vi"}, {"vodafone", "Vi"},
+            {"বিএসএনএল", "BSNL"}, {"bsnl", "BSNL"},
+            {"স্যামসাং", "Samsung"}, {"samsung", "Samsung"},
+            {"শাওমি", "Xiaomi"}, {"xiaomi", "Xiaomi"}, {"redmi", "Xiaomi"},
+            {"অপ্পো", "Oppo"}, {"oppo", "Oppo"},
+            {"ভিভো", "Vivo"}, {"vivo", "Vivo"},
+            {"রিয়েলমি", "Realme"}, {"realme", "Realme"},
+            {"মিন্ত্রা", "Myntra"}, {"myntra", "Myntra"},
+            {"মিশো", "Meesho"}, {"meesho", "Meesho"},
+            {"জোমাটো", "Zomato"}, {"zomato", "Zomato"},
+            {"সুইগি", "Swiggy"}, {"swiggy", "Swiggy"},
+            {"ওলা", "Ola"}, {"উবার", "Uber"}, {"uber", "Uber"},
+            {"এইচডিএফসি", "HDFC"}, {"hdfc", "HDFC"},
+            {"আইসিআইসিআই", "ICICI"}, {"icici", "ICICI"},
+    };
+
+    private static String canonicalCompany(String utterance) {
+        if (utterance == null) return "";
+        String low = utterance.toLowerCase(Locale.ENGLISH);
+        for (String[] a : COMPANY_ALIASES) {
+            if (utterance.contains(a[0]) || low.contains(a[0])) return a[1];
+        }
+        return "";
+    }
+
+    /** Why this department address fits his problem, spoken in
+     * his language (v4.9.77): refund money -> grievance/refund,
+     * net/recharge -> care, order -> support. */
+    private static String deptReason(String problem, String address,
+                                     int style) {
+        String p = problem == null ? "" : problem;
+        String a = address == null ? "" : address.toLowerCase(Locale.ENGLISH);
+        boolean refund = p.contains("ফেরত") || p.contains("রিফান্ড")
+                || p.toLowerCase(Locale.ENGLISH).contains("refund")
+                || p.contains("টাকা") && (p.contains("কেটে") || p.contains("কাটলো"));
+        boolean net = p.contains("নেট") || p.contains("রিচার্জ")
+                || p.contains("সিম") || p.toLowerCase(Locale.ENGLISH).contains("recharge")
+                || p.toLowerCase(Locale.ENGLISH).contains("network");
+        boolean order = p.contains("অর্ডার") || p.contains("ডেলিভারি")
+                || p.toLowerCase(Locale.ENGLISH).contains("order");
+        if (refund && (a.contains("grievance") || a.contains("refund")
+                || a.contains("care") || a.contains("support"))) {
+            return loc(style,
+                    "This is their grievance/care address - for money-back problems this is the right place. ",
+                    "এটা ওদের অভিযোগ/care বিভাগের ঠিকানা — টাকা ফেরতের সমস্যায় এখানেই পাঠাতে হয়। ",
+                    "यह उनका grievance/care पता है - पैसे वापसी की समस्या के लिए यही सही जगह है। ",
+                    "Eta oder obhijog/care bibhager thikana — taka feroter somossay ekhanei pathate hoy. ",
+                    "Yeh unka grievance/care pata hai - paise wapsi ki samasya ke liye yahi sahi jagah hai. ");
+        }
+        if (net && (a.contains("care") || a.contains("support"))) {
+            return loc(style,
+                    "This is their care address - for net/recharge problems this is the right place. ",
+                    "এটা ওদের care বিভাগের ঠিকানা — নেট/রিচার্জের সমস্যায় এখানেই পাঠাতে হয়। ",
+                    "यह उनका care पता है - नेट/रिचार्ज समस्या के लिए यही सही जगह है। ",
+                    "Eta oder care bibhager thikana — net/recharge er somossay ekhanei pathate hoy. ",
+                    "Yeh unka care pata hai - net/recharge samasya ke liye yahi sahi jagah hai. ");
+        }
+        if (order && (a.contains("support") || a.contains("care")
+                || a.contains("help"))) {
+            return loc(style,
+                    "This is their support address - for order problems this is the right place. ",
+                    "এটা ওদের support বিভাগের ঠিকানা — অর্ডারের সমস্যায় এখানেই পাঠাতে হয়। ",
+                    "यह उनका support पता है - ऑर्डर समस्या के लिए यही सही जगह है। ",
+                    "Eta oder support bibhager thikana — order er somossay ekhanei pathate hoy. ",
+                    "Yeh unka support pata hai - order samasya ke liye yahi sahi jagah hai. ");
+        }
+        return "";
+    }
+
+    /** Spell an address back letter by letter (dictated address). */
+    private static String spelledAddress(String address) {
+        int at = address.indexOf('@');
+        if (at <= 0) return address;
+        StringBuilder sb = new StringBuilder();
+        for (char c : address.substring(0, at).toCharArray()) {
+            sb.append(c).append(' ');
+        }
+        return sb.toString().trim() + " at " + address.substring(at + 1);
     }
 
     private static void clearState(Context ctx) {
@@ -112,6 +232,8 @@ public class CompanyEmail {
                 .remove("email_problem").remove("email_address")
                 .remove("email_subject").remove("email_body")
                 .remove("email_detail_asked").remove("email_candidates")
+                .remove("email_tone").remove("email_detail_rounds")
+                .remove("email_prev_subject")
                 .remove("email_time").apply();
     }
 
@@ -157,6 +279,60 @@ public class CompanyEmail {
                     "Kaun si company, aur kya samasya hai? Dono batao."));
             return;
         }
+        // Dictated address (v4.9.77): he says the address himself -
+        // use it exactly and confirm the spelling back.
+        Matcher dm = EMAIL_RE.matcher(text);
+        if (dm.find()) {
+            String addr = dm.group();
+            String comp = canonicalCompany(text);
+            if (comp.isEmpty()) comp = companyFromUtterance(text);
+            cp(ctx).edit().putString("email_company", comp)
+                    .putString("email_problem", text)
+                    .putString("email_address", addr).apply();
+            diag(ctx, "dictated address " + addr);
+            saveState(ctx, "await_address_confirm", style);
+            reply.say(loc(style,
+                    "You said the address: " + addr + " - spelled: "
+                            + spelledAddress(addr)
+                            + ". Shall I write to this address? Say yes or no.",
+                    "তুমি ঠিকানাটা বললে: " + addr + " — বানানটা হলো: "
+                            + spelledAddress(addr)
+                            + "। এই ঠিকানায় লিখবো? হ্যাঁ বা না বলো।",
+                    "तुमने पता बताया: " + addr + " - स्पेलिंग: "
+                            + spelledAddress(addr)
+                            + "। इस पते पर लिखूँ? हाँ या नहीं बोलो।",
+                    "Tumi thikanata bolle: " + addr + " — bananta holo: "
+                            + spelledAddress(addr)
+                            + ". Ei thikanay likhbo? Hyan ba na bolo.",
+                    "Tumne pata bataya: " + addr + " - spelling: "
+                            + spelledAddress(addr)
+                            + ". Is pate par likhun? Haan ya nahi bolo."));
+            return;
+        }
+        // "আগের ইমেইলটার মতো আরেকটা পাঠাও" (v4.9.77): reuse the
+        // last company's address + subject pattern.
+        if (text.contains("আগের ইমেইল") || text.contains("আগেরটার মতো")
+                || text.toLowerCase(Locale.ENGLISH).contains("previous email")
+                || text.toLowerCase(Locale.ENGLISH).contains("like the last email")) {
+            String hist = cp(ctx).getString("email_history", "");
+            String[] lines = hist.split("\n");
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String[] hp = lines[i].split("\\|", 3);
+                if (hp.length == 3 && !hp[0].trim().isEmpty()) {
+                    String known2 = knownAddress(ctx, hp[0]);
+                    if (known2 != null) {
+                        String[] kp = known2.split("\\|", 2);
+                        cp(ctx).edit().putString("email_company", hp[0])
+                                .putString("email_problem", text)
+                                .putString("email_address", kp[1])
+                                .putString("email_prev_subject", hp[1]).apply();
+                        diag(ctx, "previous-email pattern for " + hp[0]);
+                        maybeAskDetail(ctx, style, reply);
+                        return;
+                    }
+                }
+            }
+        }
         // Remembered company (v4.9.75): an address he confirmed
         // before is reused without asking again.
         String known = knownAddress(ctx, text);
@@ -174,7 +350,8 @@ public class CompanyEmail {
 
     private static String knownAddress(Context ctx, String text) {
         String all = cp(ctx).getString("email_known", "");
-        String low = text.toLowerCase(Locale.ENGLISH);
+        String canon = canonicalCompany(text);
+        String low = (text + " " + canon).toLowerCase(Locale.ENGLISH);
         for (String line : all.split("\\n")) {
             String[] p = line.split("\\|", 2);
             if (p.length == 2 && !p[0].trim().isEmpty()
@@ -202,21 +379,64 @@ public class CompanyEmail {
         cp(ctx).edit().putString("email_known", sb.toString()).apply();
     }
 
-    /** Thin problem details: one smart follow-up before drafting. */
+    /** Missing-detail check (v4.9.77 smart Gmail): what does the
+     * draft still need - since when, an id number, what he wants
+     * (fix or money back)? Ask only the missing pieces, accept
+     * answers across turns, never re-ask answered things. */
+    private static java.util.List<String> missingDetails(String problem) {
+        java.util.List<String> miss = new java.util.ArrayList<>();
+        String p = problem == null ? "" : problem;
+        String low = p.toLowerCase(Locale.ENGLISH);
+        boolean since = p.contains("কবে") || p.contains("দিন") || p.contains("সপ্তাহ")
+                || p.contains("কাল") || p.contains("আজ") || p.contains("মাস")
+                || low.contains("since") || low.contains("days")
+                || p.contains("कब") || p.contains("दिन") || p.contains("कल");
+        boolean id = p.matches(".*\\d{4,}.*");
+        boolean want = p.contains("ফেরত") || p.contains("ঠিক কর")
+                || p.contains("বদলে") || p.contains("বদলি")
+                || low.contains("refund") || low.contains("replace")
+                || low.contains("fix") || p.contains("वापस");
+        if (!since) miss.add("since");
+        if (!id) miss.add("id");
+        if (!want) miss.add("want");
+        return miss;
+    }
+
     private static void maybeAskDetail(Context ctx, int style,
                                        CommandEngine.Reply reply) {
         String problem = cp(ctx).getString("email_problem", "");
-        boolean thin = problem.length() < 45
-                && !problem.matches(".*\\d{4,}.*");
-        if (thin && !cp(ctx).getBoolean("email_detail_asked", false)) {
-            cp(ctx).edit().putBoolean("email_detail_asked", true).apply();
+        java.util.List<String> miss = missingDetails(problem);
+        int rounds = cp(ctx).getInt("email_detail_rounds", 0);
+        // Only ask when the problem is thin overall and we have
+        // not already asked twice - never nag, never restart.
+        if (!miss.isEmpty() && rounds < 2
+                && (problem.length() < 70 || rounds == 0 && miss.size() >= 2)) {
+            cp(ctx).edit().putInt("email_detail_rounds", rounds + 1)
+                    .putBoolean("email_detail_asked", true).apply();
             saveState(ctx, "await_detail", style);
-            reply.say(loc(style,
-                    "One thing before I write: since when is this problem, and do you have an order/account number? Say it, or say write it now.",
-                    "লেখার আগে একটা জিনিস: সমস্যাটা কবে থেকে, আর অর্ডার/অ্যাকাউন্ট নম্বর আছে? বলো, না হলে বলো এখনই লেখো।",
-                    "लिखने से पहले एक बात: समस्या कब से है, और ऑर्डर/अकाउंट नंबर है? बताओ, नहीं तो बोलो अभी लिखो।",
-                    "Lekhar age ekta jinish: somossata kobe theke, ar order/account number ache? Bolo, na hole bolo ekhoni lekho.",
-                    "Likhne se pehle ek baat: samasya kab se hai, aur order/account number hai? Batao, nahi to bolo abhi likho."));
+            StringBuilder askBn = new StringBuilder("লেখার আগে শুধু এটা বলো: ");
+            StringBuilder askEn = new StringBuilder("Before I write, just tell me: ");
+            boolean first = true;
+            for (String m : miss) {
+                if (!first) { askBn.append(", "); askEn.append(", "); }
+                first = false;
+                if (m.equals("since")) {
+                    askBn.append("সমস্যাটা কবে থেকে");
+                    askEn.append("since when is the problem");
+                } else if (m.equals("id")) {
+                    askBn.append("নম্বর/অর্ডার আইডি থাকলে সেটা");
+                    askEn.append("your number/order id if you have one");
+                } else {
+                    askBn.append("কী চাও — ঠিক করা নাকি টাকা ফেরত");
+                    askEn.append("what you want - a fix or money back");
+                }
+            }
+            askBn.append("। না হলে বলো এখনই লেখো।");
+            askEn.append(". Or say write it now.");
+            reply.say(loc(style, askEn.toString(), askBn.toString(),
+                    "लिखने से पहले बस यह बताओ: समस्या कब से है, नंबर/ऑर्डर आईडी है तो वह, और क्या चाहिए - ठीक करना या पैसे वापस। नहीं तो बोलो अभी लिखो।",
+                    "Lekhar age shudhu eta bolo: somossata kobe theke, number/order id thakle seta, ar ki chao — thik kora naki taka ferot. Na hole bolo ekhoni lekho.",
+                    "Likhne se pehle bas yeh batao: samasya kab se hai, number/order id hai to woh, aur kya chahiye - theek karna ya paise wapas. Nahi to bolo abhi likho."));
             return;
         }
         draftEmail(ctx, style);
@@ -232,15 +452,23 @@ public class CompanyEmail {
                 "Thoda ruko, company ka email khooj raha hoon."));
         final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
+            String canonHint = canonicalCompany(utterance);
             String prompt = "The user (in India) wants to email a company about a problem. "
                     + "He said: \"" + utterance + "\" (Bengali, Hindi or English, maybe mixed, "
-                    + "maybe speech-recognition errors). Extract the company name and the "
-                    + "problem. Then give the company's OFFICIAL customer-support email "
-                    + "address for India if it is a well-known, widely published official "
-                    + "address you are confident about. NEVER invent or guess an email "
-                    + "address. If you are not sure of an official address, use \"UNKNOWN\". "
-                    + "If the company or the problem is missing from his words, use "
-                    + "\"MISSING\" for that field. Reply with ONLY JSON: "
+                    + "maybe speech-recognition errors; company names may be in Bengali "
+                    + "script like জিও=Jio, এয়ারটেল=Airtel, ফ্লিপকার্ট=Flipkart, "
+                    + "অ্যামাজন=Amazon, বিকাশ=bKash, পেটিএম=Paytm"
+                    + (canonHint.isEmpty() ? "" : "; the company is likely " + canonHint)
+                    + "). Extract the company name and the problem, and classify the "
+                    + "problem type (net/recharge, order/delivery, refund/money, "
+                    + "account, other). Then give the company's OFFICIAL email address "
+                    + "for India for THAT problem type if it is a well-known, widely "
+                    + "published official address you are confident about - the right "
+                    + "department (care/support for net and order problems, "
+                    + "grievance/refund for money-back problems). NEVER invent or guess "
+                    + "an email address. If you are not sure of an official address, "
+                    + "use \"UNKNOWN\". If the company or the problem is missing from "
+                    + "his words, use \"MISSING\" for that field. Reply with ONLY JSON: "
                     + "{\"company\":\"...\",\"problem\":\"...\",\"email\":\"...\"}";
             String raw = CommandEngine.aiChatReply(appCtx, prompt);
             if (raw == null) {
@@ -253,6 +481,9 @@ public class CompanyEmail {
                     : "AI answered, email=" + j.optString("email", "?"));
             String company = j == null ? companyFromUtterance(utterance)
                     : j.optString("company", "").trim();
+            if (company.isEmpty() || company.equalsIgnoreCase("MISSING")) {
+                company = canonicalCompany(utterance);
+            }
             String problem = j == null ? utterance
                     : j.optString("problem", "").trim();
             String email = j == null ? "UNKNOWN"
@@ -340,7 +571,9 @@ public class CompanyEmail {
         cp(ctx).edit().putString("email_address", address).apply();
         saveState(ctx, "await_address_confirm", style);
         diag(ctx, "confirming address " + address + (fromWeb ? " (web)" : " (AI)"));
-        deliver(ctx, loc(style,
+        String reason = deptReason(cp(ctx).getString("email_problem", ""),
+                address, style);
+        deliver(ctx, reason + loc(style,
                 (fromWeb ? "Web search found " : "Found ") + company
                         + "'s email: " + address
                         + ". Shall I write the email to this address? Say yes or no. You will tap Send yourself.",
@@ -373,6 +606,8 @@ public class CompanyEmail {
     }
 
     private static String companyFromUtterance(String utterance) {
+        String canon = canonicalCompany(utterance);
+        if (!canon.isEmpty()) return canon;
         Matcher cm = Pattern.compile("([A-Za-z][A-Za-z0-9& ]{1,30}?)\\s*(কোম্পানি|company|कंपनी)")
                 .matcher(utterance);
         if (cm.find()) return cm.group(1).trim();
@@ -398,11 +633,27 @@ public class CompanyEmail {
                 "Email ta likhchi...", "Email likh raha hoon."));
         final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
+            String tone = cp(appCtx).getString("email_tone", "");
+            String prevSubject = cp(appCtx).getString("email_prev_subject", "");
             String prompt = "Write a professional customer-support email in English. "
-                    + "Company: " + company + ". The customer's problem, in his own words: \""
-                    + problem + "\". Understand the problem fully and explain it clearly and "
-                    + "politely, ask for help and a resolution, and sign off with the name "
-                    + "Arif. Do not invent account numbers, order ids or dates he did not give. "
+                    + "Company: " + company + ". The customer's problem and details, in his "
+                    + "own words: \"" + problem + "\". Structure: a clear specific subject "
+                    + "line; polite greeting; what the problem is; since when (only if he "
+                    + "said); his number/order id (only if he gave one); exactly what he "
+                    + "wants (fix, replacement or refund - only what he asked); a request "
+                    + "for resolution within a reasonable time; sign off with the name Arif. "
+                    + "Use dates and amounts ONLY from his words - never invent account "
+                    + "numbers, order ids, dates or amounts he did not give. "
+                    + (tone.equals("strong")
+                        ? "Tone: firm and strong - this is a serious complaint, ask for "
+                          + "urgent action and escalation if needed, still polite. "
+                        : tone.equals("soft")
+                        ? "Tone: very soft and humble, a gentle request. "
+                        : "Tone: polite and clear. ")
+                    + (prevSubject.isEmpty() ? ""
+                        : "He emailed this company before with subject \"" + prevSubject
+                          + "\" - follow a similar pattern and politely refer to the "
+                          + "earlier email. ")
                     + "Reply with ONLY JSON: {\"subject\":\"...\",\"body\":\"...\"} "
                     + "where body uses \\n for line breaks.";
             String raw = CommandEngine.aiChatReply(appCtx, prompt);
@@ -441,9 +692,9 @@ public class CompanyEmail {
                     "Aasan shabdon mein: " + company + " ko (" + address + ") tumhari samasya par email likha, subject: " + subject + "."));
             chunks.add(loc(style,
                     "Email is ready for " + company + ". Subject: " + subject
-                            + ". Say send and I will open Gmail with it ready - you tap Send yourself, I never send it.",
+                            + ". Say \"write it stronger\" or \"write it softer\" to rewrite. Say send and I will open Gmail with it ready - you tap Send yourself, I never send it.",
                     company + "-এর জন্য ইমেইল তৈরি। বিষয়: " + subject
-                            + "। \"পাঠাও\" বললে Gmail খুলবো ইমেইল লেখা অবস্থায় — Send তুমি নিজে হাতে টিপবে, আমি নিজে থেকে পাঠাই না।",
+                            + "। আরও কড়া করে লিখতে বলো \"কড়া করে লেখো\", নরম করে লিখতে বলো \"নরম করে লেখো\"। \"পাঠাও\" বললে Gmail খুলবো ইমেইল লেখা অবস্থায় — Send তুমি নিজে হাতে টিপবে, আমি নিজে থেকে পাঠাই না।",
                     company + " के लिए ईमेल तैयार है। विषय: " + subject
                             + "। \"भेजो\" बोलो तो Gmail खोलूँगा ईमेल लिखा हुआ — Send तुम खुद दबाओगे, मैं खुद नहीं भेजता।",
                     company + " er jonno email toiri. Subject: " + subject
@@ -490,6 +741,26 @@ public class CompanyEmail {
             return;
         }
         diag(ctx, "compose opened for " + company);
+        // Remember per-company subject history (v4.9.77) so
+        // "আগের ইমেইলটার মতো আরেকটা" can reuse the pattern.
+        try {
+            String hist = cp(ctx).getString("email_history", "");
+            String entry = company + "|" + subject + "|"
+                    + new java.text.SimpleDateFormat("yyyy-MM-dd",
+                            Locale.ENGLISH).format(new java.util.Date());
+            hist = (hist.isEmpty() ? entry : hist + "\n" + entry);
+            String[] hl = hist.split("\n");
+            if (hl.length > 20) {
+                StringBuilder hb = new StringBuilder();
+                for (int i = hl.length - 20; i < hl.length; i++) {
+                    if (hb.length() > 0) hb.append("\n");
+                    hb.append(hl[i]);
+                }
+                hist = hb.toString();
+            }
+            cp(ctx).edit().putString("email_history", hist).apply();
+            rememberAddress(ctx, company, address);
+        } catch (Exception ignored) {}
         reply.say(loc(style,
                 "Gmail is open with the email to " + company + " ready. Check it and tap Send yourself - I never send it.",
                 "Gmail খুললাম, " + company + "-এর ইমেইল সব লেখা আছে। দেখে নিজে হাতে Send টিপো — আমি নিজে থেকে পাঠাই না।",
@@ -587,9 +858,20 @@ public class CompanyEmail {
         }
         int style = p.getInt("email_style", 1);
         // A fresh email request while an old one is pending starts
-        // over instead of being eaten as a yes/no answer.
-        if (isEmailAsk(text, text.toLowerCase(Locale.ENGLISH))
-                && !"await_details".equals(state)) {
+        // over instead of being eaten as a yes/no answer - BUT a
+        // confirmation ("এই ইমেইলে পাঠাও") is never a fresh
+        // request (v4.9.77: it restarted the search, Arif's
+        // report). Fresh only when a new company/problem is named.
+        boolean confirmPhrase = isYes(text) && !isNo(text);
+        boolean freshAsk = isEmailAsk(text, text.toLowerCase(Locale.ENGLISH))
+                && !confirmPhrase
+                && (text.contains("কোম্পানি") || text.contains("कंपनी")
+                    || text.toLowerCase(Locale.ENGLISH).contains("company")
+                    || (!canonicalCompany(text).isEmpty()
+                        && !canonicalCompany(text).equalsIgnoreCase(
+                                p.getString("email_company", "")))
+                    || text.trim().length() > 30);
+        if (freshAsk && !"await_details".equals(state)) {
             clearState(ctx);
             start(ctx, text, style, reply);
             return true;
@@ -647,6 +929,10 @@ public class CompanyEmail {
                 String chosen = null;
                 if (m.find()) {
                     chosen = m.group();
+                } else if (isYes(text) && !isNo(text) && cands.length > 0
+                        && !cands[0].trim().isEmpty()) {
+                    // "এইটাই / এই ইমেইলে পাঠাও" = the first one.
+                    chosen = cands[0].trim();
                 } else {
                     String low = text.toLowerCase(Locale.ENGLISH);
                     int idx = -1;
@@ -687,22 +973,25 @@ public class CompanyEmail {
                 return true;
             }
             case "await_detail": {
-                if (!isNo(text) && !text.contains("এখনই লেখো")
-                        && !text.toLowerCase(Locale.ENGLISH).contains("write it now")) {
+                if (isYes(text) && !isNo(text)
+                        || text.contains("এখনই লেখো")
+                        || text.toLowerCase(Locale.ENGLISH).contains("write it now")) {
+                    draftEmail(ctx, style);
+                    return true;
+                }
+                if (!isNo(text)) {
                     String prob = p.getString("email_problem", "");
                     cp(ctx).edit().putString("email_problem",
                             prob + " " + text).apply();
+                    // Ask only what is STILL missing (max 2 rounds),
+                    // never re-ask answered things, never restart.
+                    maybeAskDetail(ctx, style, reply);
+                    return true;
                 }
                 draftEmail(ctx, style);
                 return true;
             }
             case "await_address_confirm": {
-                if (isYes(text)) {
-                    rememberAddress(ctx, p.getString("email_company", ""),
-                            p.getString("email_address", ""));
-                    maybeAskDetail(ctx, style, reply);
-                    return true;
-                }
                 if (isNo(text)) {
                     clearState(ctx);
                     reply.say(loc(style,
@@ -714,11 +1003,34 @@ public class CompanyEmail {
                             "Thik hai, wahan nahi bhejunga. Sahi email jante ho to batao."));
                     return true;
                 }
+                if (isYes(text)) {
+                    rememberAddress(ctx, p.getString("email_company", ""),
+                            p.getString("email_address", ""));
+                    maybeAskDetail(ctx, style, reply);
+                    return true;
+                }
                 // Maybe he corrected the address himself.
                 Matcher m = EMAIL_RE.matcher(text);
                 if (m.find()) {
+                    // Dictated address: use exactly, confirm spelling.
                     cp(ctx).edit().putString("email_address", m.group()).apply();
-                    draftEmail(ctx, style);
+                    saveState(ctx, "await_address_confirm", style);
+                    reply.say(loc(style,
+                            "Address noted: " + m.group() + " - spelled: "
+                                    + spelledAddress(m.group())
+                                    + ". Write to this address? Say yes or no.",
+                            "ঠিকানাটা নিলাম: " + m.group() + " — বানান: "
+                                    + spelledAddress(m.group())
+                                    + "। এই ঠিকানায় লিখবো? হ্যাঁ বা না বলো।",
+                            "पता नोट किया: " + m.group() + " - स्पेलिंग: "
+                                    + spelledAddress(m.group())
+                                    + "। इस पते पर लिखूँ? हाँ या नहीं बोलो।",
+                            "Thikanata nilam: " + m.group() + " — banan: "
+                                    + spelledAddress(m.group())
+                                    + ". Ei thikanay likhbo? Hyan ba na bolo.",
+                            "Pata note kiya: " + m.group() + " - spelling: "
+                                    + spelledAddress(m.group())
+                                    + ". Is pate par likhun? Haan ya nahi bolo."));
                     return true;
                 }
                 reply.say(loc(style, "Say yes to send there, or no.",
@@ -729,7 +1041,20 @@ public class CompanyEmail {
                 return true;
             }
             case "await_send_confirm": {
-                if (isYes(text)) {
+                String lowT = text.toLowerCase(Locale.ENGLISH);
+                if (text.contains("কড়া") || text.contains("শক্ত করে")
+                        || lowT.contains("stronger") || lowT.contains("strict")) {
+                    cp(ctx).edit().putString("email_tone", "strong").apply();
+                    draftEmail(ctx, style);
+                    return true;
+                }
+                if (text.contains("নরম") || lowT.contains("softer")
+                        || lowT.contains("polite")) {
+                    cp(ctx).edit().putString("email_tone", "soft").apply();
+                    draftEmail(ctx, style);
+                    return true;
+                }
+                if (isYes(text) && !isNo(text)) {
                     sendEmail(ctx, style, reply);
                     return true;
                 }

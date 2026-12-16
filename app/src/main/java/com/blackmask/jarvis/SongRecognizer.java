@@ -40,6 +40,9 @@ public class SongRecognizer {
     private static volatile int lastBytes = 0;
     private static volatile String lastModel = "";
     private static volatile int generation = 0;
+    // Live paused by us for the clip (v4.9.77): resume afterwards.
+    private static volatile boolean livePausedBySong = false;
+    private static volatile int lastSpokenLen = 0;
 
     public static boolean isActive() { return active; }
 
@@ -48,6 +51,45 @@ public class SongRecognizer {
         generation++;
         active = false;
         JarvisService.releaseMicAfterSong();
+        if (livePausedBySong) {
+            livePausedBySong = false;
+            JarvisService.resumeLiveAfterSong(0, null);
+        }
+    }
+
+    /** Speak a line locally when Live is paused (the model cannot
+     * speak, and must not relay in its own voice); otherwise use
+     * the normal reply path. In a Live tool call, also tell the
+     * model to stay silent - the app answers itself. */
+    private static void sayLine(Context ctx, CommandEngine.Reply reply,
+                                String text) {
+        if (livePausedBySong) {
+            deliver(ctx, text);
+            if (CommandEngine.liveToolCallInProgress) {
+                reply.say("The app is handling the song itself and will speak "
+                        + "the answer. Say nothing about the song.");
+            }
+        } else {
+            reply.say(text);
+        }
+    }
+
+    /** Resume Live after our spoken line has had time to play;
+     * if the session died while paused, say so in his language. */
+    private static void resumeLive(Context ctx, int style, int spokenLen) {
+        if (!livePausedBySong) return;
+        livePausedBySong = false;
+        long delay = Math.min(12000, 1200 + spokenLen * 70L);
+        final Context appCtx = ctx.getApplicationContext();
+        JarvisService.resumeLiveAfterSong(delay, () -> {
+            diag(appCtx, "Live resume failed");
+            deliver(appCtx, loc(style,
+                    "Live Talk has turned off. Tap the orb to turn it on again.",
+                    "Live Talk বন্ধ হয়ে গেছে। অর্বে চাপ দিলে আবার চালু হবে।",
+                    "Live Talk बंद हो गया। ऑर्ब दबाने से फिर चालू होगा।",
+                    "Live Talk bondho hoye geche. Orb e chap dile abar chalu hobe.",
+                    "Live Talk band ho gaya. Orb dabane se phir chalu hoga."));
+        });
     }
 
     /** "কোন গান বাজছে / গানটা চেনো / ye kaun sa gaana hai /
@@ -123,6 +165,7 @@ public class SongRecognizer {
     }
 
     private static void deliver(Context ctx, String text) {
+        lastSpokenLen = text == null ? 0 : text.length();
         JarvisService.logLine(ctx, "BLACK MASK", text);
         ArrayList<String> chunks = new ArrayList<>();
         chunks.add(text);
@@ -152,37 +195,33 @@ public class SongRecognizer {
                     "Main pehle se gaana sun raha hoon."));
             return;
         }
+        // v4.9.77: Live Talk no longer blocks song recognition.
+        // Pause its mic+playback (session stays open), record and
+        // answer locally, then resume it. Arif's screenshot showed
+        // Live answering itself and then "Live Talk holding mic".
+        livePausedBySong = JarvisService.pauseLiveForSong();
+        if (livePausedBySong) diag(ctx, "Live paused for song");
         if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             diag(ctx, "mic permission off");
-            reply.say(loc(style,
+            sayLine(ctx, reply, loc(style,
                     "Mic permission is off, so I cannot hear the song. Turn on microphone permission for Black Mask AI in phone Settings, Apps, then ask again.",
                     "মাইকের অনুমতি বন্ধ আছে, তাই গান শুনতে পারছি না। ফোনের Settings → Apps → Black Mask AI → Permissions থেকে Microphone চালু করে আবার বলো।",
                     "माइक की अनुमति बंद है, इसलिए गाना नहीं सुन सकता। फोन Settings → Apps → Black Mask AI → Permissions से Microphone चालू करके फिर बोलो।",
                     "Mic er onumoti bondho ache, tai gan shunte parchi na. Phone er Settings, Apps, Black Mask AI, Permissions theke Microphone chalu kore abar bolo.",
                     "Mic ki anumati band hai, isliye gaana nahi sun sakta. Phone Settings, Apps, Black Mask AI, Permissions se Microphone chalu karke phir bolo."));
-            return;
-        }
-        if (JarvisService.liveRunning) {
-            // Live Talk holds the mic (v4.9.75 audit: asking via Live
-            // recorded silence, so recognition always failed).
-            diag(ctx, "Live Talk holding mic");
-            reply.say(loc(style,
-                    "Live Talk is holding the mic, so I cannot hear the song. Turn Live Talk off, tap the orb and ask again while the song plays.",
-                    "Live Talk মাইক ধরে আছে, তাই গান শুনতে পারছি না। Live Talk বন্ধ করে অর্বে চাপ দিয়ে গান বাজা অবস্থায় আবার বলো।",
-                    "Live Talk माइक पकड़े है, इसलिए गाना नहीं सुन सकता। Live Talk बंद करके ऑर्ब दबाकर गाना बजते हुए फिर बोलो।",
-                    "Live Talk mic dhore ache, tai gan shunte parchi na. Live Talk bondho kore orb e chap diye gan baja obosthay abar bolo.",
-                    "Live Talk mic pakde hai, isliye gaana nahi sun sakta. Live Talk band karke orb dabakar gaana bajte hue phir bolo."));
+            resumeLive(ctx, style, lastSpokenLen);
             return;
         }
         if (!CommandEngine.isOnline(ctx)) {
             diag(ctx, "no net");
-            reply.say(loc(style,
+            sayLine(ctx, reply, loc(style,
                     "No net, so I cannot identify the song. Turn on the net and ask again.",
                     "নেট নেই, তাই গান চিনতে পারছি না। নেট চালু করে আবার বলো।",
                     "नेट नहीं है, इसलिए गाना पहचान नहीं सकता। नेट चालू करके फिर बोलो।",
                     "Net nei, tai gan chinte parchi na. Net chalu kore abar bolo.",
                     "Net nahi hai, isliye gaana pehchan nahi sakta. Net chalu karke phir bolo."));
+            resumeLive(ctx, style, lastSpokenLen);
             return;
         }
         if (!CommandEngine.hasGeminiKey(ctx)) {
@@ -192,7 +231,7 @@ public class SongRecognizer {
                     .putLong("song_lyrics_time", System.currentTimeMillis())
                     .putInt("song_lyrics_style", style)
                     .apply();
-            reply.say(loc(style,
+            sayLine(ctx, reply, loc(style,
                     "To identify a song or ringtone by listening, I need the free Gemini key "
                             + "(Settings, GET FREE KEY). For now, say one line of the song, "
                             + "or hum the tune / say where you heard it, and I will guess "
@@ -207,6 +246,7 @@ public class SongRecognizer {
                     "Sunkar gaana pehchanne ke liye free Gemini key chahiye "
                             + "(Settings mein GET FREE KEY). Abhi gaane ki ek line bolo, "
                             + "shabdon se pehchanne ki koshish karta hoon."));
+            resumeLive(ctx, style, lastSpokenLen);
             return;
         }
         final int gen = ++generation;
@@ -215,7 +255,7 @@ public class SongRecognizer {
         // first - continuous mode was restarting itself mid-clip
         // and starving the recording to silence.
         JarvisService.holdMicForSong();
-        reply.say(loc(style, "Listening to the song for a few seconds...",
+        sayLine(ctx, reply, loc(style, "Listening to the song for a few seconds...",
                 "শুনছি... কয়েক সেকেন্ড গানটা বাজতে দাও।",
                 "सुन रहा हूँ... कुछ सेकंड गाना बजने दो।",
                 "Shunchi... koyek second ganta bajte dao.",
@@ -298,6 +338,9 @@ public class SongRecognizer {
           } finally {
             active = false;
             JarvisService.releaseMicAfterSong();
+            // Resume Live once the answer has spoken (v4.9.77).
+            // If he stopped us mid-way, cancel() already resumed.
+            if (gen == generation) resumeLive(appCtx, style, lastSpokenLen);
           }
         }).start();
     }

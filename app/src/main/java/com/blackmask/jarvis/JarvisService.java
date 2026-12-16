@@ -267,6 +267,39 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Pause Live mic+playback so the song clip can record
+     * (v4.9.77). True if a Live session was paused. */
+    public static boolean pauseLiveForSong() {
+        JarvisService svc = instance;
+        if (svc == null || svc.liveVoice == null || !liveRunning) return false;
+        try {
+            svc.liveVoice.pauseAudio();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Resume Live after the song answer has had time to speak
+     * (delay so the Live mic does not hear our own TTS). If the
+     * session died while paused, onFail runs (spoken note). */
+    public static void resumeLiveAfterSong(long delayMs, Runnable onFail) {
+        JarvisService svc = instance;
+        if (svc == null) {
+            if (onFail != null) onFail.run();
+            return;
+        }
+        svc.handler.postDelayed(() -> {
+            boolean ok = false;
+            try {
+                if (svc.liveVoice != null && liveRunning) {
+                    ok = svc.liveVoice.resumeAudio();
+                }
+            } catch (Exception ignored) {}
+            if (!ok && onFail != null) onFail.run();
+        }, Math.max(0, delayMs));
+    }
+
     /** Send a text instruction into the running Live session. */
     public static boolean sendLiveText(String text) {
         JarvisService svc = instance;
@@ -860,6 +893,21 @@ public class JarvisService extends Service {
                 updateNotification(getString(R.string.notif_ready));
                 if (reason != null && !reason.isEmpty()) sendLog("BLACK MASK", reason);
             }
+            @Override public void onSongAsk(String text) {
+                // Transcription safety net (v4.9.77): he asked
+                // which song is playing; run the local song path
+                // (it pauses Live, records, answers, resumes).
+                if (SongRecognizer.isActive()) return;
+                flushLivePlayback();
+                int style = CommandEngine.detectStyle(text,
+                        CommandEngine.getPreferredLang(JarvisService.this));
+                boolean tune = text.contains("রিংটোন") || text.contains("সুর")
+                        || text.toLowerCase(java.util.Locale.ENGLISH).contains("ringtone");
+                SongRecognizer.start(JarvisService.this, style, reply -> {
+                    sendLog("BLACK MASK", reply);
+                    speak(reply);
+                }, tune);
+            }
             @Override public String onToolCall(String name, org.json.JSONObject args) {
                 // The Live model asked the phone to do something:
                 // run it as a local command (silent - the model speaks).
@@ -1324,32 +1372,85 @@ public class JarvisService extends Service {
         }
     }
 
-    /** Clear voice (v4.9.28): pick the best installed voice for the
-     * reply's language - on-device voices first, then the highest
-     * quality one (MYRAA picks local voices the same way). The voice
-     * the engine picks by default is not always the clearest. */
+    /** Voice choice (v4.9.77, Arif: "ছেলেদের ভয়েসে বলছে এটা ঠিক
+     * করো"): prefer a FEMALE voice for bn/hi/en (Settings toggle
+     * "মেয়েদের গলা", default on) so local TTS matches the Live
+     * voice (Aoede). Voice names/features carry the gender on
+     * Google TTS (e.g. bn-in-x-bna#female_1-local); known female
+     * id fragments are matched too. On-device first, then quality.
+     * If no female voice is installed for the language, the best
+     * voice is used with a slightly higher pitch and a one-time
+     * Chat note says so. */
     private void applyBestVoice(Locale locale) {
         if (tts == null) return;
         try {
             java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
             if (voices == null || voices.isEmpty()) return;
+            boolean wantFemale = getSharedPreferences("jarvis", MODE_PRIVATE)
+                    .getBoolean("voice_female", true);
             android.speech.tts.Voice best = null;
+            int bestScore = Integer.MIN_VALUE;
+            boolean genderFound = false;
             for (android.speech.tts.Voice v : voices) {
                 if (!v.getLocale().getLanguage().equals(locale.getLanguage())) continue;
-                // On-device voices first: isNetworkConnectionRequired()
-                // false means the voice works offline (local). There is
-                // no isLocal() on Voice - that was the v4.9.28 build fix.
-                if (v.isNetworkConnectionRequired()) continue;
-                if (best == null || v.getQuality() > best.getQuality()) best = v;
+                int gender = voiceGender(v); // 1 female, -1 male, 0 unknown
+                if ((wantFemale && gender == 1) || (!wantFemale && gender == -1)) {
+                    genderFound = true;
+                }
+                int score = v.getQuality();
+                if (!v.isNetworkConnectionRequired()) score += 1000;
+                if (wantFemale && gender == 1) score += 100000;
+                if (wantFemale && gender == -1) score -= 100000;
+                if (!wantFemale && gender == -1) score += 100000;
+                if (!wantFemale && gender == 1) score -= 100000;
+                // Prefer the exact country variant (bn-IN over bn-BD
+                // when speaking to Arif in India, etc.).
+                if (v.getLocale().getCountry().equals(locale.getCountry())) score += 100;
+                if (score > bestScore) { bestScore = score; best = v; }
             }
-            if (best == null) {
-                for (android.speech.tts.Voice v : voices) {
-                    if (!v.getLocale().getLanguage().equals(locale.getLanguage())) continue;
-                    if (best == null || v.getQuality() > best.getQuality()) best = v;
+            if (best != null) {
+                tts.setVoice(best);
+                // No gendered voice installed: nudge pitch toward
+                // the wanted voice instead of sounding plain male.
+                tts.setPitch(genderFound ? 1.0f : (wantFemale ? 1.2f : 0.9f));
+                if (!genderFound) {
+                    String key = "voice_gender_noted_" + locale.getLanguage();
+                    android.content.SharedPreferences p =
+                            getSharedPreferences("jarvis", MODE_PRIVATE);
+                    if (!p.getBoolean(key, false)) {
+                        p.edit().putBoolean(key, true).apply();
+                        sendLog("BLACK MASK", wantFemale
+                                ? "এই ভাষায় মেয়েদের গলা ফোনে নেই, তাই সবচেয়ে কাছের গলাটা ব্যবহার করছি।"
+                                : "এই ভাষায় ছেলেদের গলা ফোনে নেই, তাই সবচেয়ে কাছের গলাটা ব্যবহার করছি।");
+                    }
                 }
             }
-            if (best != null) tts.setVoice(best);
         } catch (Exception ignored) {}
+    }
+
+    /** 1 = female voice, -1 = male voice, 0 = unknown. */
+    private static int voiceGender(android.speech.tts.Voice v) {
+        String name = v.getName() == null ? ""
+                : v.getName().toLowerCase(java.util.Locale.ENGLISH);
+        String feats = "";
+        try {
+            if (v.getFeatures() != null) {
+                feats = v.getFeatures().toString().toLowerCase(java.util.Locale.ENGLISH);
+            }
+        } catch (Exception ignored) {}
+        String all = name + " " + feats;
+        if (all.contains("female") || all.contains("woman")
+                || all.contains("feminine")) return 1;
+        if (all.contains("male") || all.contains("man voice")
+                || all.contains("masculine")) return -1;
+        // Known Google TTS voice-id fragments.
+        String[] femaleIds = {"x-sfg", "x-tpf", "x-gbb", "x-gbd", "x-bna",
+                "x-hia", "x-hid", "x-ene", "x-eng", "x-aud", "x-iog"};
+        for (String id : femaleIds) if (name.contains(id)) return 1;
+        String[] maleIds = {"x-iom", "x-tpc", "x-gba", "x-gbc", "x-bnb",
+                "x-hic", "x-ena", "x-enc", "x-aua", "x-iob"};
+        for (String id : maleIds) if (name.contains(id)) return -1;
+        return 0;
     }
 
     /** Spoken reply to a voice command (v4.9.15): only when the
