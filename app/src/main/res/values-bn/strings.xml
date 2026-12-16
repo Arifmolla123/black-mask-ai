@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.75</string>
+    <string name="footer">Black Mask AI  •  v4.9.76</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -358,4 +358,6 @@
     <string name="habit_desc">শুধু কাজের ধরন আর সময়টা খেয়াল রাখে (তোমার কথা নয়); কয়েকদিন একই সময়ে একই কাজ হলে নিজে থেকে জিজ্ঞেস করবে</string>
     <string name="guardian_toggle">ফোন পাহারাদার</string>
     <string name="guardian_desc">ব্যাটারি ২০%%/১০%% হলে বা জায়গা প্রায় শেষ হলে নিজে থেকে সাবধান করবে; রাতে শুধু notification, আওয়াজ নয়</string>
+    <string name="tools_diag_none">🎵 গান / ✉️ ইমেইল পরীক্ষা: এখনো কিছু চেষ্টা হয়নি। বলো "কোন গান বাজছে" বা "Jio কোম্পানিকে জিমেইল পাঠাও"।</string>
+    <string name="tools_diag_label">🎵 গান পরীক্ষা: %1$s\n✉️ ইমেইল পরীক্ষা: %2$s</string>
 </resources>

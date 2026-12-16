@@ -16,7 +16,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -36,6 +35,10 @@ public class SongRecognizer {
 
     private static volatile boolean active = false;
     private static volatile int lastPeak = 0;
+    private static volatile int lastRms = 0;
+    private static volatile int lastRate = 0;
+    private static volatile int lastBytes = 0;
+    private static volatile String lastModel = "";
     private static volatile int generation = 0;
 
     public static boolean isActive() { return active; }
@@ -44,6 +47,7 @@ public class SongRecognizer {
     public static void cancel() {
         generation++;
         active = false;
+        JarvisService.releaseMicAfterSong();
     }
 
     /** "কোন গান বাজছে / গানটা চেনো / ye kaun sa gaana hai /
@@ -55,7 +59,10 @@ public class SongRecognizer {
                 || l.equals("recognize song") || l.startsWith("recognize song ")
                 || l.contains("what song is this") || l.contains("which song is this")
                 || l.contains("what song is playing") || l.contains("which song is playing")
-                || l.contains("name this song") || l.contains("song recognition")) {
+                || l.contains("name this song") || l.contains("song recognition")
+                || l.contains("find song") || l.contains("find the song")
+                || l.contains("find this song") || l.contains("song find")
+                || l.contains("gan find") || l.contains("gana find")) {
             return true;
         }
         // Bengali: গান + question/identify word. Guard "গান চালাও/
@@ -69,8 +76,12 @@ public class SongRecognizer {
         if (text.contains("গান") && (text.contains("কোন") || text.contains("চেন")
                 || text.contains("কী গান") || text.contains("কি গান")
                 || text.contains("গানটা কী") || text.contains("গানটা কি")
+                || text.contains("গান কী") || text.contains("গান কি")
+                || text.contains("ফাইন্ড") || text.contains("খুঁজে দাও")
+                || text.contains("খুজে দাও") || text.contains("শুনে বলো")
                 || text.contains("বাজছে") || text.contains("বাজতেছে")
-                || text.contains("নাম কী") || text.contains("নাম কি"))) {
+                || text.contains("নাম কী") || text.contains("নাম কি")
+                || text.contains("নাম বলো"))) {
             return true;
         }
         // Hindi: कौन सा गाना / गाना पहचानो
@@ -84,6 +95,7 @@ public class SongRecognizer {
         if ((l.contains("gaana") || l.contains("gana") || l.contains("gan")
                 || l.contains("song"))
                 && (l.contains("kaun") || l.contains("kon gan")
+                || l.contains("find") || l.contains("khuje dao")
                 || l.contains("cheno") || l.contains("pehchano")
                 || l.contains("bajche") || l.contains("baj raha")
                 || l.contains("gan ta ki") || l.contains("song name")
@@ -101,6 +113,12 @@ public class SongRecognizer {
     /** Chat diagnostic line: last song attempt stage/result, so a
      * failure is visible instead of silent (v4.9.75). */
     private static void diag(Context ctx, String msg) {
+        // Persist for the Tools page line too (v4.9.76): Arif
+        // could not find the Song check line in Chat at all.
+        String stamp = new java.text.SimpleDateFormat("HH:mm",
+                Locale.ENGLISH).format(new java.util.Date());
+        ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                .putString("diag_last_song", stamp + " " + msg).apply();
         JarvisService.logLine(ctx, "BLACK MASK", "🎵 Song check: " + msg);
     }
 
@@ -124,7 +142,9 @@ public class SongRecognizer {
     public static void start(Context ctx, int style, CommandEngine.Reply reply,
                              boolean tune) {
         tuneMode = tune;
+        diag(ctx, "request heard" + (tune ? " (ringtone/tune)" : ""));
         if (active) {
+            diag(ctx, "already listening");
             reply.say(loc(style, "I am already listening to the song.",
                     "আমি ইতিমধ্যে গানটা শুনছি।",
                     "मैं पहले से गाना सुन रहा हूँ।",
@@ -191,6 +211,10 @@ public class SongRecognizer {
         }
         final int gen = ++generation;
         active = true;
+        // v4.9.76: take the mic away from the speech recognizer
+        // first - continuous mode was restarting itself mid-clip
+        // and starving the recording to silence.
+        JarvisService.holdMicForSong();
         reply.say(loc(style, "Listening to the song for a few seconds...",
                 "শুনছি... কয়েক সেকেন্ড গানটা বাজতে দাও।",
                 "सुन रहा हूँ... कुछ सेकंड गाना बजने दो।",
@@ -198,6 +222,11 @@ public class SongRecognizer {
                 "Sun raha hoon... kuch second gaana bajne do."));
         final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
+          try {
+            // Let the recognizer die and the "শুনছি" intro finish,
+            // so the clip holds the song, not our own voice.
+            try { Thread.sleep(1400); } catch (Exception ignored) {}
+            if (gen != generation) return;
             byte[] wav = recordWav(gen);
             if (gen != generation) return;
             if (wav == null) {
@@ -216,9 +245,11 @@ public class SongRecognizer {
                                 + "speaker ke paas jaakar phir bolo."));
                 return;
             }
-            if (lastPeak < 400) {
+            diag(appCtx, "recorded peak=" + lastPeak + " rms=" + lastRms
+                    + " rate=" + lastRate + " bytes=" + lastBytes);
+            if (lastPeak < 180) {
                 active = false;
-                diag(appCtx, "too quiet, peak=" + lastPeak);
+                diag(appCtx, "too quiet, peak=" + lastPeak + " rms=" + lastRms);
                 deliver(appCtx, loc(style,
                         "The song is too quiet, I could barely hear it. Play it louder or bring the phone near the speaker, then ask again.",
                         "গানটা খুব আস্তে বাজছে, প্রায় শুনতেই পেলাম না। জোরে বাজাও বা ফোনটা স্পিকারের কাছে নিয়ে আবার বলো।",
@@ -263,8 +294,50 @@ public class SongRecognizer {
                 }
                 return;
             }
-            deliver(appCtx, clean(answer));
+            deliver(appCtx, ensureStyle(appCtx, clean(answer), style));
+          } finally {
+            active = false;
+            JarvisService.releaseMicAfterSong();
+          }
         }).start();
+    }
+
+    /** Language post-check (v4.9.76): Arif kept hearing an English
+     * line in an English voice when he asked in Bengali - the AI
+     * sometimes answers in English despite the prompt. If the
+     * answer's script does not match his command language, get it
+     * translated before speaking; never speak the mismatch. */
+    private static String ensureStyle(Context ctx, String answer, int style) {
+        if (answer == null || answer.trim().isEmpty()) return answer;
+        boolean hasBn = false, hasHi = false;
+        for (char c : answer.toCharArray()) {
+            if (c >= '\u0980' && c <= '\u09FF') hasBn = true;
+            if (c >= '\u0900' && c <= '\u097F') hasHi = true;
+        }
+        boolean mismatch = (style == 1 && !hasBn) || (style == 2 && !hasHi);
+        if (!mismatch) return answer;
+        String tr = CommandEngine.aiChatReply(ctx,
+                "Translate this into " + CommandEngine.stylePromptName(style)
+                        + ". Reply with ONLY the translation, short, no markdown: \""
+                        + answer + "\"");
+        if (tr != null && !tr.trim().isEmpty()) {
+            boolean okBn = false, okHi = false;
+            for (char c : tr.toCharArray()) {
+                if (c >= '\u0980' && c <= '\u09FF') okBn = true;
+                if (c >= '\u0900' && c <= '\u097F') okHi = true;
+            }
+            if ((style == 1 && okBn) || (style == 2 && okHi)) {
+                return clean(tr);
+            }
+        }
+        diag(ctx, "answer language mismatch, kept in chat only");
+        JarvisService.logLine(ctx, "BLACK MASK", answer);
+        return loc(style,
+                "I heard the song but could not say the name properly. Ask again.",
+                "গানটা শুনেছি, কিন্তু নামটা ঠিকমতো বলতে পারলাম না। আরেকবার বলো।",
+                "गाना सुना, लेकिन नाम ठीक से नहीं बता पाया। फिर से बोलो।",
+                "Ganta shunechi, kintu namta thikmoto bolte parlam na. Arekbar bolo.",
+                "Gaana suna, lekin naam thik se nahi bata paya. Phir se bolo.");
     }
 
     /**
@@ -298,9 +371,18 @@ public class SongRecognizer {
                 "Ektu darao, kothagulo bhebe bolchi.",
                 "Thoda ruko, shabdon ko sochkar batata hoon."));
         new Thread(() -> {
+            // Web-search the lyric line first (v4.9.76): search
+            // snippets often name the song even when the AI alone
+            // does not know the line.
+            String web = WebSearch.searchText(line + " song lyrics");
+            if (web.length() > 2500) web = web.substring(0, 2500);
+            diag(appCtx, "lyrics web search chars=" + web.length());
             String prompt = "The user said one line from a song (Bengali, Hindi or English, "
                     + "maybe with speech-recognition errors): \"" + line + "\". "
-                    + "Identify the song from these lyrics words. If you are reasonably "
+                    + (web.isEmpty() ? ""
+                        : "Web search results for this line: " + web + " ")
+                    + "Identify the song from these lyrics words and the search "
+                    + "results. If you are reasonably "
                     + "sure, reply with the song title and singer (and movie/album if known) "
                     + "in one or two short sentences. If you are NOT sure, say plainly that "
                     + "you could not identify it - never invent a title. Reply ONLY in "
@@ -321,7 +403,7 @@ public class SongRecognizer {
                                 + "free Gemini key dalo (GET FREE KEY), phir gaana bajte hue phir bolo."));
                 return;
             }
-            deliver(appCtx, clean(answer));
+            deliver(appCtx, ensureStyle(appCtx, clean(answer), style));
         }).start();
         return true;
     }
@@ -332,25 +414,61 @@ public class SongRecognizer {
         return out;
     }
 
-    /** Record ~8s 16kHz mono PCM and wrap as WAV bytes. Null on
-     * failure (mic busy, permission, silence-only is still returned
-     * so Gemini can say it heard nothing). */
+    /** Record ~8s mono PCM and wrap as WAV bytes (v4.9.76 robust:
+     * probes MIC / VOICE_RECOGNITION / DEFAULT sources briefly and
+     * records the full clip from the first source that actually
+     * hears sound - some phones give an initialized recorder that
+     * reads only silence for one source. Falls back to a full MIC
+     * clip so the too-quiet message stays honest). */
     private static byte[] recordWav(int gen) {
-        int rate = 16000;
+        int[] sources = {MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.DEFAULT};
+        int fullMs = tuneMode ? 12000 : 8000;
+        for (int source : sources) {
+            if (gen != generation) return null;
+            byte[] probe = recordOnce(gen, source, 16000, 1500);
+            if (probe != null && lastPeak >= 180) {
+                // This source hears: full clip from it (probe audio
+                // is discarded; the song keeps playing).
+                byte[] wav = recordOnce(gen, source, 16000, fullMs);
+                if (wav != null) return wav;
+            }
+        }
+        // Nothing heard on any source in the probes: one full MIC
+        // clip anyway (the song may have started late), then the
+        // caller reports too-quiet with the real peak/RMS.
+        for (int rate : new int[]{16000, 44100, 8000}) {
+            byte[] wav = recordOnce(gen, MediaRecorder.AudioSource.MIC,
+                    rate, fullMs);
+            if (wav != null) return wav;
+        }
+        return null;
+    }
+
+    private static byte[] recordOnce(int gen, int source, int rate, int millis) {
         int minBuf = AudioRecord.getMinBufferSize(rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (minBuf <= 0) return null;
         AudioRecord rec = null;
         try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
+            rec = new AudioRecord(source, rate,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                     Math.max(minBuf, rate));
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) return null;
             lastPeak = 0;
+            lastRms = 0;
+            lastRate = rate;
             ByteArrayOutputStream pcm = new ByteArrayOutputStream();
             byte[] buf = new byte[3200];
             rec.startRecording();
-            long end = System.currentTimeMillis() + (tuneMode ? 12000 : 8000);
+            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                return null;
+            }
+            long end = System.currentTimeMillis() + millis;
+            long sumSq = 0;
+            long samples = 0;
+            int errors = 0;
             while (System.currentTimeMillis() < end) {
                 if (gen != generation) return null; // stopped
                 int n = rec.read(buf, 0, buf.length);
@@ -359,13 +477,19 @@ public class SongRecognizer {
                     for (int i = 0; i + 1 < n; i += 2) {
                         int v = Math.abs((short) ((buf[i] & 0xFF) | (buf[i + 1] << 8)));
                         if (v > lastPeak) lastPeak = v;
+                        sumSq += (long) v * v;
+                        samples++;
                     }
+                } else if (n < 0) {
+                    if (++errors > 20) break;
+                    try { Thread.sleep(50); } catch (Exception ignored) {}
                 }
-                else if (n < 0) break;
             }
-            rec.stop();
+            try { rec.stop(); } catch (Exception ignored) {}
             byte[] data = pcm.toByteArray();
-            if (data.length < rate) return null; // under ~0.5s: mic problem
+            lastBytes = data.length;
+            lastRms = samples > 0 ? (int) Math.sqrt(sumSq / samples) : 0;
+            if (data.length < rate / 2) return null; // under ~0.25s: mic problem
             return wavWrap(data, rate);
         } catch (Exception e) {
             return null;
@@ -425,17 +549,22 @@ public class SongRecognizer {
                 + "If the clip has no music, say so. Reply ONLY in "
                 + CommandEngine.stylePromptName(style) + ", no markdown.";
         String lastErr = "net";
-        for (String model : new String[]{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
-                "gemini-2.5-flash-lite", "gemini-2.5-flash"}) {
+        // Audio-capable models first (v4.9.76): the 3.x lite text
+        // models may reject audio input; 2.5 flash accepts it.
+        for (String model : new String[]{"gemini-2.5-flash", "gemini-2.5-flash-lite",
+                "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}) {
             HttpURLConnection conn = null;
             try {
                 URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
-                        + model + ":generateContent?key=" + URLEncoder.encode(key, "UTF-8"));
+                        + model + ":generateContent");
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setConnectTimeout(20000);
-                conn.setReadTimeout(40000);
+                // Header auth (v4.9.76): new AQ.-format AI Studio
+                // keys are rejected as ?key= on some endpoints.
+                conn.setRequestProperty("x-goog-api-key", key.trim());
+                conn.setConnectTimeout(30000);
+                conn.setReadTimeout(60000);
                 conn.setDoOutput(true);
                 JSONObject body = new JSONObject();
                 JSONArray contents = new JSONArray();
@@ -443,9 +572,9 @@ public class SongRecognizer {
                 JSONArray parts = new JSONArray();
                 parts.put(new JSONObject().put("text", prompt));
                 JSONObject inline = new JSONObject();
-                inline.put("mime_type", "audio/wav");
+                inline.put("mimeType", "audio/wav");
                 inline.put("data", b64);
-                parts.put(new JSONObject().put("inline_data", inline));
+                parts.put(new JSONObject().put("inlineData", inline));
                 content.put("parts", parts);
                 contents.put(content);
                 body.put("contents", contents);
@@ -467,10 +596,19 @@ public class SongRecognizer {
                             em = eb.toString();
                         }
                     } catch (Exception ignored) {}
+                    String snippet = em.replaceAll("AQ\\.[A-Za-z0-9_.-]+", "[key]")
+                            .replaceAll("AIza[A-Za-z0-9_.-]+", "[key]");
+                    if (snippet.length() > 160) snippet = snippet.substring(0, 160);
+                    diag(ctx, "model " + model + " HTTP " + code + " " + snippet);
                     if (code == 400 || code == 401 || code == 403) {
+                        // 400 may be this model rejecting audio, not
+                        // the key: try the next model before blaming
+                        // the key. Only an explicit API-key error or
+                        // 401/403 stops the loop.
                         lastErr = "key rejected HTTP " + code;
                         if (em.contains("API_KEY") || em.contains("api key")
-                                || code != 400) break;
+                                || em.contains("API key") || code != 400) break;
+                        lastErr = "audio rejected HTTP 400";
                     } else if (code == 429) {
                         lastErr = "quota HTTP 429";
                     } else if (code == 404) {
@@ -490,7 +628,11 @@ public class SongRecognizer {
                 String out = res.getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts")
                         .getJSONObject(0).getString("text").trim();
-                if (!out.isEmpty()) return new String[]{out, ""};
+                if (!out.isEmpty()) {
+                    lastModel = model;
+                    diag(ctx, "model " + model + " answered");
+                    return new String[]{out, ""};
+                }
             } catch (Exception e) {
                 lastErr = "net: " + e.getClass().getSimpleName();
             } finally {

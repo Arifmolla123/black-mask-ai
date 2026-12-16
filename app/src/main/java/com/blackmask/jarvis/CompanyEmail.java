@@ -49,6 +49,10 @@ public class CompanyEmail {
 
     /** Chat diagnostic line: last email attempt stage/result. */
     private static void diag(Context ctx, String msg) {
+        String stamp = new java.text.SimpleDateFormat("HH:mm",
+                Locale.ENGLISH).format(new java.util.Date());
+        ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                .putString("diag_last_email", stamp + " " + msg).apply();
         JarvisService.logLine(ctx, "BLACK MASK", "✉️ Email check: " + msg);
     }
 
@@ -107,7 +111,7 @@ public class CompanyEmail {
         cp(ctx).edit().remove("email_state").remove("email_company")
                 .remove("email_problem").remove("email_address")
                 .remove("email_subject").remove("email_body")
-                .remove("email_detail_asked")
+                .remove("email_detail_asked").remove("email_candidates")
                 .remove("email_time").apply();
     }
 
@@ -239,24 +243,21 @@ public class CompanyEmail {
                     + "\"MISSING\" for that field. Reply with ONLY JSON: "
                     + "{\"company\":\"...\",\"problem\":\"...\",\"email\":\"...\"}";
             String raw = CommandEngine.aiChatReply(appCtx, prompt);
+            if (raw == null) {
+                // Slow net drops the first try often (v4.9.76).
+                raw = CommandEngine.aiChatReply(appCtx, prompt);
+            }
             JSONObject j = parseJson(raw);
             if (j == null) j = fallbackExtract(raw, utterance);
-            diag(appCtx, j == null ? "AI no answer"
+            diag(appCtx, j == null ? "AI no answer, trying web search"
                     : "AI answered, email=" + j.optString("email", "?"));
-            if (j == null) {
-                deliver(appCtx, loc(style,
-                        "I could not reach the AI, so I could not find the email. Try again.",
-                        "AI-এর সাথে যোগাযোগ হলো না, তাই ইমেইল খুঁজতে পারলাম না। আবার চেষ্টা করো।",
-                        "AI से संपर्क नहीं हुआ, इसलिए ईमेल नहीं खोज पाया। फिर कोशिश करो।",
-                        "AI er sathe jogajog holo na, tai email khujte parlam na. Abar chesta koro.",
-                        "AI se sampark nahi hua, isliye email nahi khooj paya. Phir koshish karo."));
-                return;
-            }
-            String company = j.optString("company", "").trim();
-            String problem = j.optString("problem", "").trim();
-            String email = j.optString("email", "").trim();
-            if (company.isEmpty() || company.equalsIgnoreCase("MISSING")
-                    || problem.isEmpty() || problem.equalsIgnoreCase("MISSING")) {
+            String company = j == null ? companyFromUtterance(utterance)
+                    : j.optString("company", "").trim();
+            String problem = j == null ? utterance
+                    : j.optString("problem", "").trim();
+            String email = j == null ? "UNKNOWN"
+                    : j.optString("email", "").trim();
+            if (company.isEmpty() || company.equalsIgnoreCase("MISSING")) {
                 clearState(appCtx);
                 saveState(appCtx, "await_details", style);
                 deliver(appCtx, loc(style,
@@ -267,46 +268,123 @@ public class CompanyEmail {
                         "Kaun si company, aur kya samasya hai? Dono saaf batao."));
                 return;
             }
+            if (problem.isEmpty() || problem.equalsIgnoreCase("MISSING")) {
+                problem = utterance;
+            }
             cp(appCtx).edit().putString("email_company", company)
                     .putString("email_problem", problem).apply();
             Matcher m = EMAIL_RE.matcher(email);
-            if (email.equalsIgnoreCase("UNKNOWN") || !m.find()) {
-                saveState(appCtx, "await_known_address", style);
-                String dom = company.toLowerCase(Locale.ENGLISH)
-                        .replaceAll("[^a-z0-9]", "") + ".com";
-                deliver(appCtx, loc(style,
-                        "I could not find " + company + "'s official email for sure, "
-                                + "so I will not guess. If you know the email address, say it. "
-                                + "Otherwise check the contact page on the company website. "
-                                + "Common official patterns are care@" + dom
-                                + " or support@" + dom + " - only say one if you "
-                                + "are sure it is theirs, I will not use it myself.",
-                        company + "-এর অফিসিয়াল ইমেইল নিশ্চিতভাবে পেলাম না, তাই অনুমান করে "
-                                + "পাঠাবো না। তুমি ইমেইল ঠিকানাটা জানলে বলো। না হলে কোম্পানির "
-                                + "ওয়েবসাইটের contact পেজে দেখো। সাধারণত care@" + dom
-                                + " বা support@" + dom + " হয় — নিশ্চিত হলেই শুধু বলো, "
-                                + "আমি নিজে থেকে ওটা ব্যবহার করবো না।",
-                        company + " का आधिकारिक ईमेल पक्का नहीं मिला, इसलिए अंदाज़ा लगाकर "
-                                + "नहीं भेजूँगा। अगर तुम ईमेल पता जानते हो तो बताओ। नहीं तो कंपनी की "
-                                + "वेबसाइट के contact पेज पर देखो।",
-                        company + " er official email nishchit bhabe pelam na, tai onuman kore "
-                                + "pathabo na. Tumi email thikanata janle bolo. Na hole companyr "
-                                + "website er contact page e dekho.",
-                        company + " ka official email pakka nahi mila, isliye andaza lagakar "
-                                + "nahi bhejunga. Agar tum email pata jante ho to batao. Nahi to company ki "
-                                + "website ke contact page par dekho."));
+            if (!email.equalsIgnoreCase("UNKNOWN") && m.find()) {
+                confirmAddress(appCtx, company, m.group(), style, false);
                 return;
             }
-            String address = m.group();
-            cp(appCtx).edit().putString("email_address", address).apply();
-            saveState(appCtx, "await_address_confirm", style);
+            // AI does not know it: search the web (v4.9.76, his
+            // explicit ask - Google/Chrome search to find it).
+            diag(appCtx, "web searching email for " + company);
+            java.util.List<String> found = WebSearch.searchCompanyEmails(company);
+            diag(appCtx, "web search found " + found.size() + " candidate(s)"
+                    + (found.isEmpty() ? "" : ": " + found));
+            if (found.size() == 1) {
+                confirmAddress(appCtx, company, found.get(0), style, true);
+                return;
+            }
+            if (found.size() > 1) {
+                StringBuilder joined = new StringBuilder();
+                StringBuilder spoken = new StringBuilder();
+                for (int i = 0; i < found.size(); i++) {
+                    if (i > 0) joined.append("\n");
+                    joined.append(found.get(i));
+                    spoken.append(i + 1).append(". ").append(found.get(i))
+                            .append("  ");
+                }
+                cp(appCtx).edit().putString("email_candidates",
+                        joined.toString()).apply();
+                saveState(appCtx, "await_address_choice", style);
+                deliver(appCtx, loc(style,
+                        "Web search found these emails for " + company + ": "
+                                + spoken + "Which one shall I write to? Say the number.",
+                        "ওয়েব সার্চ করে " + company + "-এর এই ইমেইলগুলো পেলাম: "
+                                + spoken + "কোনটায় লিখবো? নম্বরটা বলো।",
+                        "वेब सर्च से " + company + " के ये ईमेल मिले: "
+                                + spoken + "किस पर लिखूँ? नंबर बताओ।",
+                        "Web search kore " + company + " er ei email gulo pelam: "
+                                + spoken + "Kontay likhbo? Number ta bolo.",
+                        "Web search se " + company + " ke ye email mile: "
+                                + spoken + "Kis par likhun? Number batao."));
+                return;
+            }
+            // Search also failed: open Google search in Chrome as
+            // the last resort, after telling him (his ask).
+            saveState(appCtx, "await_known_address", style);
+            boolean opened = openGoogleSearch(appCtx,
+                    company + " customer care email official");
+            diag(appCtx, "web search empty, google page opened=" + opened);
             deliver(appCtx, loc(style,
-                    "Found " + company + "'s email: " + address + ". Shall I write the email to this address? Say yes or no. You will tap Send yourself.",
-                    company + "-এর ইমেইল পেয়েছি: " + address + " — এই ঠিকানায় ইমেইল লিখবো? হ্যাঁ বা না বলো। Send তুমি নিজে হাতে টিপবে।",
-                    company + " का ईमेल मिला: " + address + " — इस पते पर ईमेल लिखूँ? हाँ या नहीं बोलो। Send तुम खुद दबाओगे।",
-                    company + " er email peyechi: " + address + " — ei thikanay email likhbo? Hyan ba na bolo. Send tumi nije hate tipbe.",
-                    company + " ka email mila: " + address + " — is pate par email likhun? Haan ya nahi bolo. Send tum khud dabaoge."));
+                    opened ? "I could not find " + company + "'s email myself, so I opened Google search for it. Look there, and tell me the email address you see."
+                            : "I could not find " + company + "'s email. If you know the email address, say it.",
+                    opened ? company + "-এর ইমেইল নিজে খুঁজে পেলাম না, তাই Google সার্চ খুলে দিলাম। ওখানে দেখে ইমেইল ঠিকানাটা আমাকে বলো।"
+                            : company + "-এর ইমেইল খুঁজে পেলাম না। তুমি ইমেইল ঠিকানাটা জানলে বলো।",
+                    opened ? company + " का ईमेल खुद नहीं खोज पाया, इसलिए Google सर्च खोल दिया। वहाँ देखकर ईमेल पता मुझे बताओ।"
+                            : company + " का ईमेल नहीं खोज पाया। अगर तुम ईमेल पता जानते हो तो बताओ।",
+                    opened ? company + " er email nije khuje pelam na, tai Google search khule dilam. Okhane dekhe email thikanata amake bolo."
+                            : company + " er email khuje pelam na. Tumi email thikanata janle bolo.",
+                    opened ? company + " ka email khud nahi khooj paya, isliye Google search khol diya. Wahan dekhkar email pata mujhe batao."
+                            : company + " ka email nahi khooj paya. Agar tum email pata jante ho to batao."));
         }).start();
+    }
+
+    /** Show a found address for his yes/no before drafting. */
+    private static void confirmAddress(Context ctx, String company,
+                                       String address, int style,
+                                       boolean fromWeb) {
+        cp(ctx).edit().putString("email_address", address).apply();
+        saveState(ctx, "await_address_confirm", style);
+        diag(ctx, "confirming address " + address + (fromWeb ? " (web)" : " (AI)"));
+        deliver(ctx, loc(style,
+                (fromWeb ? "Web search found " : "Found ") + company
+                        + "'s email: " + address
+                        + ". Shall I write the email to this address? Say yes or no. You will tap Send yourself.",
+                (fromWeb ? "ওয়েব সার্চ করে " : "") + company
+                        + "-এর ইমেইল পেয়েছি: " + address
+                        + " — এই ঠিকানায় ইমেইল লিখবো? হ্যাঁ বা না বলো। Send তুমি নিজে হাতে টিপবে।",
+                (fromWeb ? "वेब सर्च से " : "") + company
+                        + " का ईमेल मिला: " + address
+                        + " — इस पते पर ईमेल लिखूँ? हाँ या नहीं बोलो। Send तुम खुद दबाओगे।",
+                (fromWeb ? "Web search kore " : "") + company
+                        + " er email peyechi: " + address
+                        + " — ei thikanay email likhbo? Hyan ba na bolo. Send tumi nije hate tipbe.",
+                (fromWeb ? "Web search se " : "") + company
+                        + " ka email mila: " + address
+                        + " — is pate par email likhun? Haan ya nahi bolo. Send tum khud dabaoge."));
+    }
+
+    /** Last resort: Google search page in Chrome/browser. */
+    private static boolean openGoogleSearch(Context ctx, String query) {
+        try {
+            String url = "https://www.google.com/search?q="
+                    + java.net.URLEncoder.encode(query, "UTF-8");
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String companyFromUtterance(String utterance) {
+        Matcher cm = Pattern.compile("([A-Za-z][A-Za-z0-9& ]{1,30}?)\\s*(কোম্পানি|company|कंपनी)")
+                .matcher(utterance);
+        if (cm.find()) return cm.group(1).trim();
+        String[] known = {"Jio", "Airtel", "Vi", "Vodafone", "BSNL", "Amazon",
+                "Flipkart", "Google", "YouTube", "WhatsApp", "Facebook",
+                "Instagram", "Paytm", "PhonePe", "SBI", "HDFC", "ICICI",
+                "Samsung", "Xiaomi", "Oppo", "Vivo", "Realme"};
+        String low = utterance.toLowerCase(Locale.ENGLISH);
+        for (String k : known) {
+            if (low.contains(k.toLowerCase(Locale.ENGLISH))) return k;
+        }
+        return "";
     }
 
     /** AI step 2: draft the email, then ask for send confirmation. */
@@ -560,6 +638,52 @@ public class CompanyEmail {
                         "ईमेल पता बताओ, नहीं तो बोलो नहीं जानता।",
                         "Email thikanata bolo, na hole bolo jani na.",
                         "Email pata batao, nahi to bolo nahi janta."));
+                return true;
+            }
+            case "await_address_choice": {
+                String[] cands = p.getString("email_candidates", "")
+                        .split("\\n");
+                Matcher m = EMAIL_RE.matcher(text);
+                String chosen = null;
+                if (m.find()) {
+                    chosen = m.group();
+                } else {
+                    String low = text.toLowerCase(Locale.ENGLISH);
+                    int idx = -1;
+                    if (low.contains("1") || text.contains("১")
+                            || text.contains("প্রথম") || low.contains("first")
+                            || low.contains("ek number") || low.contains("pehla")) idx = 0;
+                    else if (low.contains("2") || text.contains("২")
+                            || text.contains("দ্বিতীয়") || text.contains("দুই")
+                            || low.contains("second") || low.contains("dusra")) idx = 1;
+                    else if (low.contains("3") || text.contains("৩")
+                            || text.contains("তৃতীয়") || text.contains("তিন")
+                            || low.contains("third") || low.contains("teesra")) idx = 2;
+                    if (idx >= 0 && idx < cands.length
+                            && !cands[idx].trim().isEmpty()) {
+                        chosen = cands[idx].trim();
+                    }
+                }
+                if (chosen != null) {
+                    cp(ctx).edit().putString("email_address", chosen).apply();
+                    rememberAddress(ctx, p.getString("email_company", ""),
+                            chosen);
+                    maybeAskDetail(ctx, style, reply);
+                    return true;
+                }
+                if (isNo(text)) {
+                    clearState(ctx);
+                    reply.say(loc(style, "Okay, cancelled.", "ঠিক আছে, বাদ দিলাম।",
+                            "ठीक है, छोड़ दिया।", "Thik ache, baad dilam.",
+                            "Thik hai, chhod diya."));
+                    return true;
+                }
+                reply.say(loc(style,
+                        "Say the number of the email, like one or two.",
+                        "ইমেইলের নম্বরটা বলো, যেমন এক বা দুই।",
+                        "ईमेल का नंबर बताओ, जैसे एक या दो।",
+                        "Email er number ta bolo, jemon ek ba dui.",
+                        "Email ka number batao, jaise ek ya do."));
                 return true;
             }
             case "await_detail": {

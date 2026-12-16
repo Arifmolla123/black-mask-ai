@@ -316,6 +316,36 @@ public class JarvisService extends Service {
     // (Retry: the first build failed only because Maven Central
     // answered 429 Too Many Requests - no code error.)
     private boolean continuousStop = false;
+    // Song recording mic hold (v4.9.76): while SongRecognizer
+    // records, the speech recognizer (esp. continuous mode, which
+    // restarts itself every few seconds) must NOT grab the mic -
+    // it was starving AudioRecord so the song clip came out silent
+    // ("মোটেই গান শুনতে পারছে না").
+    private static volatile boolean songMicHold = false;
+
+    /** Stop the recognizer and keep it stopped until released. */
+    public static void holdMicForSong() {
+        songMicHold = true;
+        JarvisService svc = instance;
+        if (svc != null) {
+            svc.handler.post(() -> {
+                svc.listening = false;
+                if (svc.recognizer != null) {
+                    try { svc.recognizer.cancel(); } catch (Exception ignored) {}
+                    try { svc.recognizer.destroy(); } catch (Exception ignored) {}
+                    svc.recognizer = null;
+                }
+            });
+        }
+    }
+
+    /** Give the mic back; continuous mode resumes listening. */
+    public static void releaseMicAfterSong() {
+        if (!songMicHold) return;
+        songMicHold = false;
+        JarvisService svc = instance;
+        if (svc != null) svc.restartIfContinuous();
+    }
     // True while the app itself is speaking (plus a beat after):
     // the mic ignores its own voice in continuous mode.
     private volatile boolean speaking = false;
@@ -352,9 +382,9 @@ public class JarvisService extends Service {
     /** After a session ends, start the next one so the mic stays on
      * until the user stops it. No-op in tap-to-talk mode. */
     private void restartIfContinuous() {
-        if (!isContinuous() || continuousStop) return;
+        if (!isContinuous() || continuousStop || songMicHold) return;
         handler.postDelayed(() -> {
-            if (continuousStop) return;
+            if (continuousStop || songMicHold) return;
             startListeningInternal();
         }, 500);
     }
@@ -676,6 +706,8 @@ public class JarvisService extends Service {
         if (listening) return;
         // Live owns the mic while a call runs (v4.9.31).
         if (liveRunning) return;
+        // Song recording owns the mic (v4.9.76).
+        if (songMicHold) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             speak("Speech recognition is not available on this device.");
             return;
@@ -778,9 +810,9 @@ public class JarvisService extends Service {
             }
             // (v4.9.30) A failed start used to kill the continuous
             // loop silently - nothing ever answered again. Retry.
-            if (isContinuous() && !continuousStop) {
+            if (isContinuous() && !continuousStop && !songMicHold) {
                 handler.postDelayed(() -> {
-                    if (!continuousStop) startListeningInternal();
+                    if (!continuousStop && !songMicHold) startListeningInternal();
                 }, 2000);
             }
         }

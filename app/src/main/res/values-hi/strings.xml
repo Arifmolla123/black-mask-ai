@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.75</string>
+    <string name="footer">Black Mask AI  •  v4.9.76</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -358,4 +358,6 @@
     <string name="habit_desc">सिर्फ काम की किस्म और समय नोट करता है (तुम्हारी बात नहीं); कुछ दिन एक ही समय पर एक ही काम हो तो खुद पूछेगा</string>
     <string name="guardian_toggle">फोन पहरेदार</string>
     <string name="guardian_desc">बैटरी 20%%/10%% होने पर या जगह लगभग खत्म होने पर खुद चेतावनी देगा; रात में सिर्फ notification, आवाज़ नहीं</string>
+    <string name="tools_diag_none">🎵 गाना / ✉️ ईमेल जाँच: अभी कुछ नहीं आज़माया। बोलो "कौन सा गाना बज रहा है" या "Jio कंपनी को ईमेल भेजो"।</string>
+    <string name="tools_diag_label">🎵 गाना जाँच: %1$s\n✉️ ईमेल जाँच: %2$s</string>
 </resources>

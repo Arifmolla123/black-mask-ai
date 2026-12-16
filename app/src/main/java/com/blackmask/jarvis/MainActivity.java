@@ -492,6 +492,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < navBtns.length; i++) {
                 navBtns[i].setSelected(i == page);
             }
+            if (page == 2) refreshSongEmailStatus();
         };
         navHome.setOnClickListener(navClick);
         navChat.setOnClickListener(navClick);
@@ -832,6 +833,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Last song/email result on the Tools page (v4.9.76), so Arif
+     * can see what happened without hunting through Chat. */
+    private void refreshSongEmailStatus() {
+        TextView tv = findViewById(R.id.songEmailStatus);
+        if (tv == null) return;
+        android.content.SharedPreferences cp =
+                getSharedPreferences("context", MODE_PRIVATE);
+        String song = cp.getString("diag_last_song", "");
+        String email = cp.getString("diag_last_email", "");
+        if (song.isEmpty() && email.isEmpty()) {
+            tv.setText(R.string.tools_diag_none);
+        } else {
+            tv.setText(getString(R.string.tools_diag_label,
+                    song.isEmpty() ? "-" : song,
+                    email.isEmpty() ? "-" : email));
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -840,6 +859,7 @@ public class MainActivity extends Activity {
         // day inside BrainStrong, so resuming never nags).
         BrainStrong.checkGuardian(this);
         BrainStrong.checkHabitOffer(this, true);
+        refreshSongEmailStatus();
         // Refresh the auto-tap (accessibility) status line.
         TextView accessStatus = findViewById(R.id.accessStatus);
         if (accessStatus != null) {
