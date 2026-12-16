@@ -2100,6 +2100,12 @@ public class CommandEngine {
         String made = creatorReply(t, lang);
         if (made != null) { reply.say(made); return true; }
 
+        // Smart memory (v4.9.68): a clear personal fact stated in
+        // chat/voice ("আমার বাইকের নম্বর WB12...") is saved with a
+        // label even without "মনে রাখো". Random chat/questions are
+        // not saved; passwords/OTP/bank details never are.
+        if (smartMemoryCapture(ctx, text, lang, reply)) return true;
+
         return false; // not a local command - caller should ask Gemini
     }
 
@@ -5053,8 +5059,10 @@ public class CommandEngine {
                 if (!removed) {
                     // Match saved content too, not only the key.
                     for (String[] kv : listMemories(ctx)) {
-                        if (kv[0].toLowerCase(Locale.ENGLISH).contains(target)
-                                || kv[1].toLowerCase(Locale.ENGLISH).contains(target)) {
+                        String k = kv[0].toLowerCase(Locale.ENGLISH);
+                        if (k.contains(target)
+                                || kv[1].toLowerCase(Locale.ENGLISH).contains(target)
+                                || wordsOverlap(target, k)) {
                             removed = forgetMemory(ctx, kv[0]);
                             if (removed) break;
                         }
@@ -5158,13 +5166,26 @@ public class CommandEngine {
 
         // Search saved content when the user asks about it
         // ("2447 মনে আছে?", "আমার বাইকের নম্বর কি?").
+        boolean questionWord = clean.contains(" কি") || clean.contains(" কী")
+                || clean.contains(" কত") || clean.contains(" কবে")
+                || clean.contains(" কোথায়") || clean.contains(" দাও")
+                || clean.contains(" বলো") || clean.contains(" क्या")
+                || clean.contains(" कितना") || clean.contains(" कब")
+                || clean.startsWith("what is ") || clean.startsWith("what was ")
+                || clean.contains("koto") || clean.contains("kobe");
+        boolean possessive = clean.contains("আমার ") || clean.contains("এর ")
+                || clean.startsWith("मेरा ") || clean.startsWith("मेरी ")
+                || clean.contains("my ");
+        boolean labelMentioned = false;
+        for (String[] kv : listMemories(ctx)) {
+            for (String w : kv[0].toLowerCase(Locale.ENGLISH).split(" ")) {
+                if (w.length() >= 3 && clean.contains(w)) labelMentioned = true;
+            }
+        }
         boolean asks = clean.contains("মনে আছে") || clean.contains("মনে রেখেছো")
                 || clean.contains("याद है") || clean.contains("mone ache")
                 || clean.contains("yaad hai") || clean.contains("do you remember")
-                || clean.startsWith("আমার ") || clean.startsWith("मेरा ")
-                || clean.startsWith("मेरी ") || clean.contains(" কি")
-                || clean.contains(" কী") || clean.contains(" क्या")
-                || clean.startsWith("what is ") || clean.startsWith("what was ");
+                || (questionWord && (possessive || labelMentioned));
         if (asks) {
             String bestKey = null;
             String bestValue = null;
@@ -5188,11 +5209,263 @@ public class CommandEngine {
                 int replyStyle = detectLang(text);
                 if (replyStyle == 0) replyStyle = lang;
                 reply.say(loc(replyStyle,
-                        "Yes, I remember: " + bestKey + " is " + bestValue + ".",
-                        "হ্যাঁ, মনে আছে: " + bestKey + " হলো " + bestValue + "।",
-                        "हाँ, याद है: " + bestKey + " है " + bestValue + "।"));
+                        bestKey + " is " + bestValue + ".",
+                        bestKey + " হলো " + bestValue + "।",
+                        bestKey + " है " + bestValue + "।"));
                 return true;
             }
+            // AI-assisted matching when keywords miss (net only).
+            if (!listMemories(ctx).isEmpty() && isOnline(ctx)
+                    && (labelMentioned || possessive)) {
+                final Context appCtx = ctx.getApplicationContext();
+                final String q = text;
+                final int st = detectStyle(text, lang);
+                new Thread(() -> {
+                    StringBuilder mem = new StringBuilder();
+                    for (String[] kv : listMemories(appCtx)) {
+                        mem.append(kv[0]).append(": ").append(kv[1]).append("\n");
+                    }
+                    String ans = cleanAiText(aiAnswerTimed(appCtx,
+                            "Saved memories:\n" + mem + "\nQuestion: " + q
+                            + "\nAnswer the question ONLY from the saved memories, "
+                            + "one short sentence in " + stylePromptName(st)
+                            + ". If not in the memories, reply exactly: NONE.", 20));
+                    if (ans == null || ans.isEmpty() || ans.equalsIgnoreCase("NONE")) {
+                        deliverAnswer(appCtx, locStyle(st,
+                                "I don't remember that yet.",
+                                "এটা এখনো মনে রাখা হয়নি।",
+                                "यह अभी याद नहीं रखा।",
+                                "Eta ekhono mone rakha hoyni.",
+                                "Yeh abhi yaad nahi rakha."));
+                    } else {
+                        deliverAnswer(appCtx, ans.split("\n")[0].trim());
+                    }
+                }).start();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean wordsOverlap(String a, String b) {
+        int hit = 0, total = 0;
+        for (String w : a.split(" ")) {
+            if (w.length() < 3) continue;
+            total++;
+            if (b.contains(w)) hit++;
+        }
+        return total > 0 && hit == total;
+    }
+
+    private static String bnDigitsToEn(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            if (c >= '\u09E6' && c <= '\u09EF') sb.append((char) ('0' + c - '\u09E6'));
+            else if (c >= '\u0966' && c <= '\u096F') sb.append((char) ('0' + c - '\u0966'));
+            else sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Smart memory auto-capture (v4.9.68): clear personal facts are
+     * saved with a label even without "মনে রাখো" - "আমার বাইকের
+     * নম্বর WB12...", "রহিমের নম্বর 01...", "আমার জন্মদিন ৫ মে",
+     * "my address is ...", dated events "কাল ডাক্তার" / "২৫ তারিখে
+     * পরীক্ষা" (reminder only on explicit "মনে করিয়ে দিও").
+     * Questions and random chat are NOT saved. Passwords, OTP and
+     * bank details are NEVER auto-saved. A new value for an existing
+     * label replaces the old one and says so. Confirmation only
+     * after commit + read-back (saveMemory).
+     */
+    private static boolean smartMemoryCapture(Context ctx, String text,
+                                              int lang, Reply reply) {
+        if (text == null) return false;
+        String clean = bnDigitsToEn(cleanMemoryText(text));
+        if (clean.isEmpty() || clean.length() > 160) return false;
+        // Never auto-save secrets.
+        String[] secret = {"পাসওয়ার্ড", "password", "otp", "ওটিপি", "pin",
+                "পিন", "ব্যাংক", "bank", "account number", "কার্ড নম্বর",
+                "card number", "cvv"};
+        for (String w : secret) if (clean.contains(w)) return false;
+        // Questions are recall, not facts.
+        String[] qwords = {"কি ", "কী ", "কত", "কবে", "কোথায়", "কেন",
+                "what", "when", "where", "how", "क्या", "कब", "कितना"};
+        boolean isQuestion = text.contains("?");
+        for (String w : qwords) if (clean.contains(w)) isQuestion = true;
+        int style = detectStyle(text, lang);
+
+        boolean remind = clean.contains("মনে করিয়ে দিও")
+                || clean.contains("মনে করিয়ে দেবে") || clean.contains("remind me");
+        String work = clean.replace("মনে করিয়ে দিও", " ")
+                .replace("মনে করিয়ে দেবে", " ").replaceAll(" +", " ").trim();
+
+        // Dated event: কাল/আগামীকাল/পরশু/আজ ... or N তারিখে ...
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        String dateLabel = null;
+        String event = null;
+        String[][] rel = {{"আগামীকাল", "1"}, {"কালকে", "1"}, {"কাল", "1"},
+                {"পরশু", "2"}, {"আজকে", "0"}, {"আজ", "0"},
+                {"tomorrow", "1"}, {"today", "0"}, {"कल", "1"}, {"आज", "0"}};
+        for (String[] r : rel) {
+            if (work.startsWith(r[0] + " ") || work.contains(" " + r[0] + " ")) {
+                String rest = work.replace(r[0], " ").replaceAll(" +", " ").trim();
+                String[] eventWords = {"ডাক্তার", "পরীক্ষা", "যাবো", "যেতে", "আসবে",
+                        "মিটিং", "বিয়ে", "জন্মদিন", "কাজ", "স্কুল", "অফিস",
+                        "doctor", "exam", "meeting", "যাওয়া", "দেখা"};
+                boolean hasEvent = remind;
+                for (String ew : eventWords) if (rest.contains(ew)) hasEvent = true;
+                if (rest.length() >= 3 && !isQuestion && hasEvent) {
+                    cal.add(java.util.Calendar.DAY_OF_MONTH,
+                            Integer.parseInt(r[1]));
+                    event = rest;
+                    break;
+                }
+            }
+        }
+        if (event == null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(\\d{1,2})\\s*(তারিখে|তারিখ|date)").matcher(work);
+            if (m.find() && !isQuestion) {
+                int day = Integer.parseInt(m.group(1));
+                if (day >= 1 && day <= 31) {
+                    if (day < cal.get(java.util.Calendar.DAY_OF_MONTH)) {
+                        cal.add(java.util.Calendar.MONTH, 1);
+                    }
+                    cal.set(java.util.Calendar.DAY_OF_MONTH, day);
+                    event = work.replace(m.group(0), " ")
+                            .replaceAll(" +", " ").trim();
+                    if (event.length() < 3) event = null;
+                }
+            }
+        }
+        if (event != null) {
+            dateLabel = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                    Locale.ENGLISH).format(cal.getTime());
+            boolean existed = recallMemory(ctx, dateLabel) != null;
+            if (saveMemory(ctx, dateLabel, event)) {
+                String msg = locStyle(style,
+                        (existed ? "Updated: " : "Remembered: ") + dateLabel + " " + event + ".",
+                        (existed ? "আগেরটা বদলে নতুনটা মনে রাখলাম: " : "মনে রাখলাম: ")
+                                + dateLabel + " " + event + "।",
+                        (existed ? "पुराना बदलकर नया याद रख लिया: " : "याद रख लिया: ")
+                                + dateLabel + " " + event + "।",
+                        (existed ? "Ager ta bodle notun ta mone rakhlam: " : "Mone rakhlam: ")
+                                + dateLabel + " " + event + ".",
+                        (existed ? "Purana badalkar naya yaad rakh liya: " : "Yaad rakh liya: ")
+                                + dateLabel + " " + event + ".");
+                if (remind) {
+                    java.util.Calendar when = (java.util.Calendar) cal.clone();
+                    when.set(java.util.Calendar.HOUR_OF_DAY, 9);
+                    when.set(java.util.Calendar.MINUTE, 0);
+                    when.set(java.util.Calendar.SECOND, 0);
+                    if (when.getTimeInMillis() <= System.currentTimeMillis()) {
+                        when.setTimeInMillis(System.currentTimeMillis() + 3600000L);
+                    }
+                    scheduleReminder(ctx, when.getTimeInMillis(), event);
+                    msg += locStyle(style, " I will remind you.",
+                            " মনে করিয়ে দেবো।", " याद दिला दूँगा।",
+                            " Mone koriye debo.", " Yaad dila dunga.");
+                }
+                reply.say(msg);
+                return true;
+            }
+            return false;
+        }
+        if (isQuestion) return false;
+
+        // Labelled personal fact, local patterns.
+        String[] labelWords = {"নম্বর", "জন্মদিন", "ঠিকানা", "বয়স", "ইমেল",
+                "গ্রাম", "শহর", "পছন্দ", "number", "birthday", "address",
+                "age", "email", "नंबर", "जन्मदिन", "पता", "उम्र"};
+        String label = null, value = null;
+        // আমার/নতুন ... <label> (হলো/is/=) <value>; রহিমের <label> <value>
+        for (String lw : labelWords) {
+            int at = work.indexOf(lw);
+            if (at < 0) continue;
+            String before = work.substring(0, at).trim();
+            String after = work.substring(at + lw.length()).trim();
+            after = after.replaceFirst("^(হলো|হচ্ছে|is|=|:)\\s*", "").trim();
+            boolean possessive = before.contains("আমার") || before.contains("এর")
+                    || before.endsWith("ের") || before.contains("ের ")
+                    || before.contains("my") || before.contains("मेरा")
+                    || before.contains("मेरी") || before.contains("নতুন");
+            if (possessive && after.length() >= 2) {
+                String owner = before.replace("আমার", " ").replace("নতুন", " ")
+                        .replace("my", " ").replaceAll(" +", " ").trim();
+                label = (owner.isEmpty() ? lw : owner + " " + lw).trim();
+                value = after;
+                break;
+            }
+        }
+        // আমি X পছন্দ করি -> পছন্দ: X
+        if (label == null && work.contains("পছন্দ করি")) {
+            String v = work.replace("আমি", " ").replace("পছন্দ করি", " ")
+                    .replaceAll(" +", " ").trim();
+            if (v.length() >= 2) { label = "পছন্দ"; value = v; }
+        }
+        if (label != null && value != null) {
+            label = stripMemoryKey(label);
+            boolean existed = recallMemory(ctx, label) != null;
+            if (saveMemory(ctx, label, value)) {
+                reply.say(locStyle(style,
+                        (existed ? "Updated: " : "Remembered: ") + label + " " + value + ".",
+                        (existed ? "আগেরটা বদলে নতুনটা মনে রাখলাম: " : "মনে রাখলাম: ")
+                                + label + " " + value + "।",
+                        (existed ? "पुराना बदलकर नया याद रख लिया: " : "याद रख लिया: ")
+                                + label + " " + value + "।",
+                        (existed ? "Ager ta bodle notun ta mone rakhlam: " : "Mone rakhlam: ")
+                                + label + " " + value + ".",
+                        (existed ? "Purana badalkar naya yaad rakh liya: " : "Yaad rakh liya: ")
+                                + label + " " + value + "."));
+                return true;
+            }
+            return false;
+        }
+
+        // AI extraction for fact-like statements local patterns miss:
+        // possessive + a number/date, short, not a question.
+        boolean factLike = (work.contains("আমার") || work.contains("আমি")
+                || work.contains("এর ") || work.contains("my "))
+                && work.matches(".*\\d.*");
+        if (factLike && isOnline(ctx)) {
+            final Context appCtx = ctx.getApplicationContext();
+            final String said = text;
+            final int st = style;
+            new Thread(() -> {
+                String ans = cleanAiText(aiAnswerTimed(appCtx,
+                        "The user said: \"" + said + "\"\nIf this states a clear "
+                        + "personal fact worth remembering (a number, date, name, "
+                        + "address or preference about the user or their people/things), "
+                        + "reply EXACTLY one line: label: value - short label in "
+                        + stylePromptName(st) + ", value copied exactly. "
+                        + "Never extract passwords, OTP or bank details. "
+                        + "If it is not such a fact, reply exactly: NONE.", 20));
+                String first = ans == null ? "" : ans.split("\n")[0].trim();
+                int colon = first.indexOf(':');
+                if (first.equalsIgnoreCase("NONE") || colon <= 0) {
+                    deliverAnswer(appCtx, locStyle(st, "Okay.", "ঠিক আছে।",
+                            "ठीक है।", "Thik ache.", "Thik hai."));
+                    return;
+                }
+                String l = first.substring(0, colon).trim();
+                String v = first.substring(colon + 1).trim();
+                if (l.isEmpty() || v.isEmpty() || l.length() > 60 || v.length() > 200) {
+                    deliverAnswer(appCtx, locStyle(st, "Okay.", "ঠিক আছে।",
+                            "ठीक है।", "Thik ache.", "Thik hai."));
+                    return;
+                }
+                boolean existed = recallMemory(appCtx, l) != null;
+                if (saveMemory(appCtx, l, v)) {
+                    deliverAnswer(appCtx, locStyle(st,
+                            (existed ? "Updated: " : "Remembered: ") + l + " " + v + ".",
+                            (existed ? "আগেরটা বদলে নতুনটা মনে রাখলাম: " : "মনে রাখলাম: ") + l + " " + v + "।",
+                            (existed ? "पुराना बदलकर नया याद रख लिया: " : "याद रख लिया: ") + l + " " + v + "।",
+                            (existed ? "Ager ta bodle notun ta mone rakhlam: " : "Mone rakhlam: ") + l + " " + v + ".",
+                            (existed ? "Purana badalkar naya yaad rakh liya: " : "Yaad rakh liya: ") + l + " " + v + "."));
+                }
+            }).start();
+            return true;
         }
         return false;
     }
