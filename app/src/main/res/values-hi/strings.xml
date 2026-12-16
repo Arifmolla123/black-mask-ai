@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.60</string>
+    <string name="footer">Black Mask AI  •  v4.9.61</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -129,7 +129,7 @@
     <string name="tools_ex_23">“WhatsApp पर माँ को मैं आ रहा हूँ लिख दो” — लिख देगा, भेजेगा नहीं</string>
     <string name="memory_btn">मेरी यादें</string>
     <string name="memory_title">यादें</string>
-    <string name="memory_hint">बोलो: याद रखो मेरी बाइक का नंबर है WB12AB3456। पूछो: मेरी बाइक का नंबर क्या है?</string>
+    <string name="memory_hint">बोलो: याद रखो 2447। या: याद रखो मेरी बाइक का नंबर है WB12AB3456। पूछो: क्या क्या याद रखा है?</string>
     <string name="memory_add">जोड़ो</string>
     <string name="memory_key">क्या (जैसे: बाइक का नंबर)</string>
     <string name="memory_value">मान (जैसे: WB12AB3456)</string>
@@ -301,4 +301,24 @@
     <string name="autoreply_status_off">ऑटो-रिप्लाई बंद है</string>
     <string name="autoreply_need_notif">नोटिफिकेशन एक्सेस बंद है — इसके बिना ऑटो-रिप्लाई मैसेज नहीं देख पाएगा।</string>
     <string name="autoreply_open_notif">नोटिफिकेशन एक्सेस चालू करो</string>
+    <string name="status_saver_btn">स्टेटस सेवर</string>
+    <string name="status_saver_title">स्टेटस सेवर</string>
+    <string name="status_saver_sub">WhatsApp स्टेटस की फोटो और वीडियो गैलरी में सेव करो।</string>
+    <string name="status_saver_steps">1) पहले WhatsApp खोलकर स्टेटस देखो।
+2) यहाँ आकर अनुमति वाले बटन पर दबाओ।
+3) .Statuses फोल्डर चुनकर \'Use this folder\' / Allow दबाओ।
+
+सिर्फ WhatsApp में पहले देखे स्टेटस ही यहाँ आएंगे।</string>
+    <string name="status_saver_grant">फोल्डर की अनुमति दो</string>
+    <string name="status_saver_change">फोल्डर बदलो</string>
+    <string name="status_saver_refresh">फिर देखो</string>
+    <string name="status_saver_empty">अभी कोई स्टेटस नहीं मिला। पहले WhatsApp में स्टेटस देखो, फिर यहाँ आओ।</string>
+    <string name="status_saver_loading">स्टेटस खोज रहा हूँ...</string>
+    <string name="status_saver_save">सेव करो</string>
+    <string name="status_saver_share">शेयर करो</string>
+    <string name="status_saver_play">चलाओ</string>
+    <string name="status_saver_saved">गैलरी में सेव हो गया: BlackMaskStatus</string>
+    <string name="status_saver_save_fail">सेव नहीं हुआ। फिर कोशिश करो।</string>
+    <string name="status_saver_share_fail">यह स्टेटस शेयर नहीं हो पाया।</string>
+    <string name="status_saver_folder_hint">यह फोल्डर चुनो: Android › media › com.whatsapp › WhatsApp › Media › .Statuses</string>
 </resources>

@@ -417,6 +417,10 @@ public class MainActivity extends Activity {
         Button memoryBtn = findViewById(R.id.memoryBtn);
         memoryBtn.setOnClickListener(v -> startActivity(new Intent(this, MemoryActivity.class)));
 
+        // WhatsApp Status Saver (v4.9.61): its own page.
+        Button statusSaverBtn = findViewById(R.id.statusSaverBtn);
+        statusSaverBtn.setOnClickListener(v -> startActivity(new Intent(this, StatusSaverActivity.class)));
+
         // Suggestion chips: tap one and its text runs as a command.
         View.OnClickListener chipClick = v -> {
             String text = ((Button) v).getText().toString();

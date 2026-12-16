@@ -42,6 +42,13 @@ public class MemoryActivity extends Activity {
         refresh();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Notes saved by voice/chat while this page was away show up.
+        refresh();
+    }
+
     private void refresh() {
         rows.removeAllViews();
         List<String[]> all = CommandEngine.listMemories(this);

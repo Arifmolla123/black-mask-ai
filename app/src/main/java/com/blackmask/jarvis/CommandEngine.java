@@ -279,7 +279,13 @@ public class CommandEngine {
             {"শুভ রাত্রি", "good night"},
             {"शुभ रात्रि", "good night"},
             {"মনে রাখো", "remember"},
+            {"মনে রেখো", "remember"},
+            {"mone rakho", "remember"},
+            {"mone rekho", "remember"},
             {"याद रखो", "remember"},
+            {"याद रखना", "remember"},
+            {"yaad rakho", "remember"},
+            {"yaad rakhna", "remember"},
             {"মনে রেখেছো", "remember"},
             {"ভুলে যাও", "forget"},
             {"भूल जाओ", "forget"},
@@ -714,6 +720,12 @@ public class CommandEngine {
         String src = inputLang == 0 ? text : nt;
         String t = nt.toLowerCase(Locale.ENGLISH).trim();
 
+        // Memories first (v4.9.61): free-form "এটা মনে রাখো তো 2447"
+        // used to miss every branch (or land in a separate one-off note),
+        // so nothing appeared on the Memories page. Handle save / list /
+        // search / forget on the original wording before anything else.
+        if (handleMemoryCommand(ctx, text, lang, reply)) return true;
+
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
         // in order. Skipped for message commands - their text may
         // contain a connector word ("আর") that is not a step.
@@ -863,10 +875,19 @@ public class CommandEngine {
                     return true;
                 }
             }
-            // No "is" - fall back to the old note behaviour.
+            // No "is": still a real memory (v4.9.61), not the old
+            // one-off note that never showed on the Memories page.
             String note = src.substring(src.indexOf(' ') + 1).trim();
-            ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit().putString("note", note).apply();
-            reply.say("Noted: " + note);
+            String noteKey = nextNoteKey(ctx, lang);
+            if (saveMemory(ctx, noteKey, note)) {
+                reply.say(loc(lang, "Remembered: " + note + ".",
+                        "মনে রাখলাম: " + note + "।",
+                        "याद रख लिया: " + note + "।"));
+            } else {
+                reply.say(loc(lang, "Sorry, I could not save that memory.",
+                        "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।",
+                        "माफ़ करना, यह याद सेव नहीं हो पाई।"));
+            }
             return true;
         }
         if (t.startsWith("note ")) {
@@ -3590,17 +3611,265 @@ public class CommandEngine {
         return ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).getString("all", "");
     }
 
-    private static void saveMemory(Context ctx, String key, String value) {
+    /** Save + commit + read back, so a confirmation is only spoken
+     *  when the memory really is on disk (survives app off/on). */
+    private static boolean saveMemory(Context ctx, String key, String value) {
+        String cleanKey = key.trim().replace("\u001e", " ").replace("\u001f", " ");
+        String cleanValue = value.trim().replace("\u001e", " ").replace("\u001f", " ");
+        if (cleanKey.isEmpty() || cleanValue.isEmpty()) return false;
         StringBuilder sb = new StringBuilder();
         String all = readMemories(ctx);
         if (!all.isEmpty()) {
             for (String pair : all.split("\u001f")) {
                 String[] kv = pair.split("\u001e", 2);
-                if (kv.length == 2 && !kv[0].equalsIgnoreCase(key)) sb.append(pair).append("\u001f");
+                if (kv.length == 2 && !kv[0].equalsIgnoreCase(cleanKey)) sb.append(pair).append("\u001f");
             }
         }
-        sb.append(key.toLowerCase(Locale.ENGLISH)).append("\u001e").append(value);
-        ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).edit().putString("all", sb.toString()).apply();
+        sb.append(cleanKey.toLowerCase(Locale.ENGLISH)).append("\u001e").append(cleanValue);
+        boolean committed = ctx.getSharedPreferences("memories", Context.MODE_PRIVATE)
+                .edit().putString("all", sb.toString()).commit();
+        if (!committed) return false;
+        String saved = recallMemory(ctx, cleanKey);
+        return cleanValue.equals(saved);
+    }
+
+    /** Unique label for a free-form note memory: নোট ১, নোট ২, ... */
+    private static String nextNoteKey(Context ctx, int style) {
+        String base = style == 1 ? "নোট" : style == 2 ? "नोट" : "note";
+        int max = 0;
+        for (String[] kv : listMemories(ctx)) {
+            String k = kv[0].trim().toLowerCase(Locale.ENGLISH);
+            for (String b : new String[]{"note", "নোট", "नोट"}) {
+                if (k.startsWith(b + " ")) {
+                    try {
+                        int n = Integer.parseInt(k.substring(b.length()).trim());
+                        if (n > max) max = n;
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+        return base + " " + (max + 1);
+    }
+
+    private static String cleanMemoryText(String s) {
+        return Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFC)
+                .toLowerCase(Locale.ENGLISH).replaceAll("[?!।,;:]", " ")
+                .replaceAll(" +", " ").trim();
+    }
+
+    private static String stripMemoryFillers(String s) {
+        String out = " " + s.trim() + " ";
+        String[] fillers = {"আচ্ছা", "এটা", "এইটা", "তো", "দয়া করে", "please", "that", "this",
+                "achha", "accha", "eta", "eita", "to", "कृपया", "जरा", "ज़रा", "yeh", "ye", "isey", "ise"};
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            String trimmed = out.trim();
+            for (String f : fillers) {
+                if (trimmed.equals(f)) { out = " "; changed = true; break; }
+                if (trimmed.startsWith(f + " ")) {
+                    out = " " + trimmed.substring(f.length()).trim() + " ";
+                    changed = true; break;
+                }
+                if (trimmed.endsWith(" " + f)) {
+                    out = " " + trimmed.substring(0, trimmed.length() - f.length()).trim() + " ";
+                    changed = true; break;
+                }
+            }
+        }
+        return out.replaceAll(" +", " ").trim();
+    }
+
+    /**
+     * Memory commands on the original wording (v4.9.61). Styles:
+     * 0 English, 1 Bengali script, 2 Hindi script, 3 Roman Bengali,
+     * 4 Roman Hindi. Returns true when handled.
+     */
+    private static boolean handleMemoryCommand(Context ctx, String text, int lang, Reply reply) {
+        if (text == null) return false;
+        String clean = cleanMemoryText(text);
+        if (clean.isEmpty()) return false;
+
+        // List everything saved.
+        String[] listPhrases = {"কি কি মনে", "কী কী মনে", "কি মনে রেখেছো", "কী মনে রেখেছো",
+                "আমার মেমোরি", "মেমোরি দেখাও", "স্মৃতি দেখাও", "কি কি স্মৃতি",
+                "what do you remember", "show memories", "show my memories", "list memories",
+                "my memories", "क्या क्या याद", "मेरी यादें दिखाओ", "यादें दिखाओ",
+                "ki ki mone", "amar memory", "memory dekhao", "kya kya yaad", "meri yaadein"};
+        for (String phrase : listPhrases) {
+            if (clean.contains(phrase)) {
+                List<String[]> all = listMemories(ctx);
+                int style = detectLang(text);
+                if (style == 0) style = lang;
+                if (all.isEmpty()) {
+                    reply.say(loc(style,
+                            "I don't remember anything yet. Say: remember 2447, or remember my bike number is WB12AB3456.",
+                            "এখনো কিছু মনে রাখা হয়নি। বলো: এটা মনে রাখো তো 2447।",
+                            "अभी कुछ याद नहीं रखा। बोलो: याद रखो 2447।"));
+                } else {
+                    StringBuilder sb = new StringBuilder(loc(style,
+                            "I remember: ", "আমি মনে রেখেছি: ", "मुझे याद है: "));
+                    for (int i = 0; i < all.size(); i++) {
+                        if (i > 0) sb.append("; ");
+                        sb.append(all.get(i)[0]).append(": ").append(all.get(i)[1]);
+                    }
+                    sb.append("।");
+                    reply.say(sb.toString());
+                }
+                return true;
+            }
+        }
+
+        // Forget by key or by saved content ("2447 ভুলে যাও").
+        String[][] forgetTriggers = {
+                {"ভুলে যাও", "1"}, {"भूल जाओ", "2"}, {"bhule jao", "3"},
+                {"bhool jao", "4"}, {"forget", "0"}};
+        for (String[] ft : forgetTriggers) {
+            int at = clean.indexOf(ft[0]);
+            if (at >= 0) {
+                String target = stripMemoryFillers(
+                        (clean.substring(0, at) + " " + clean.substring(at + ft[0].length())).trim());
+                target = stripMemoryKey(target);
+                int style = Integer.parseInt(ft[1]);
+                if (target.isEmpty()) return false;
+                boolean removed = forgetMemory(ctx, target);
+                if (!removed) {
+                    // Match saved content too, not only the key.
+                    for (String[] kv : listMemories(ctx)) {
+                        if (kv[0].toLowerCase(Locale.ENGLISH).contains(target)
+                                || kv[1].toLowerCase(Locale.ENGLISH).contains(target)) {
+                            removed = forgetMemory(ctx, kv[0]);
+                            if (removed) break;
+                        }
+                    }
+                }
+                if (removed) {
+                    reply.say(style == 1 ? "ভুলে গেলাম: " + target + "।"
+                            : style == 2 ? "भूल गया: " + target + "।"
+                            : style == 3 ? "Bhule gelam: " + target + "."
+                            : style == 4 ? "Bhool gaya: " + target + "."
+                            : "Forgot " + target + ".");
+                } else {
+                    reply.say(style == 1 ? "এটা আমার স্মৃতিতে নেই: " + target + "।"
+                            : style == 2 ? "यह मेरी याद में नहीं है: " + target + "।"
+                            : "I don't remember anything about " + target + ".");
+                }
+                return true;
+            }
+        }
+
+        // Save: trigger phrase anywhere in the sentence.
+        String[][] saveTriggers = {
+                {"মনে রেখে দাও", "1"}, {"মনে রাখো", "1"}, {"মনে রেখো", "1"}, {"মনে রাখবেন", "1"},
+                {"याद रख लेना", "2"}, {"याद रखना", "2"}, {"याद रखो", "2"}, {"याद रखिए", "2"},
+                {"mone rakho", "3"}, {"mone rekho", "3"},
+                {"yaad rakhna", "4"}, {"yaad rakho", "4"},
+                {"please remember", "0"}, {"remember that", "0"},
+                {"remember this", "0"}, {"remember", "0"}};
+        String trigger = null;
+        int style = -1;
+        int triggerAt = -1;
+        for (String[] st : saveTriggers) {
+            int at = clean.indexOf(st[0]);
+            if (at >= 0 && (triggerAt < 0 || at < triggerAt
+                    || (at == triggerAt && st[0].length() > trigger.length()))) {
+                trigger = st[0];
+                style = Integer.parseInt(st[1]);
+                triggerAt = at;
+            }
+        }
+        if (trigger != null) {
+            String before = stripMemoryFillers(clean.substring(0, triggerAt));
+            String after = stripMemoryFillers(clean.substring(triggerAt + trigger.length()));
+            String content = (before + " " + after).replaceAll(" +", " ").trim();
+            content = stripMemoryFillers(content);
+            if (content.isEmpty()) {
+                reply.say(style == 1 ? "কী মনে রাখবো? বলো: এটা মনে রাখো তো 2447।"
+                        : style == 2 ? "क्या याद रखूँ? बोलो: याद रखो 2447।"
+                        : style == 3 ? "Ki mone rakhbo? Bolo: mone rakho 2447."
+                        : style == 4 ? "Kya yaad rakhun? Bolo: yaad rakho 2447."
+                        : "What should I remember? Say: remember 2447.");
+                return true;
+            }
+            // Key-value form keeps the old behaviour.
+            String[] seps = {" is ", " হলো ", " है ", " holo ", " hai ", ":", "="};
+            for (String sep : seps) {
+                int i = content.indexOf(sep);
+                if (i > 0) {
+                    String key = stripMemoryKey(content.substring(0, i).trim());
+                    String value = content.substring(i + sep.length()).trim();
+                    if (!key.isEmpty() && !value.isEmpty()
+                            && key.split(" ").length <= 7) {
+                        if (saveMemory(ctx, key, value)) {
+                            reply.say(style == 1 ? "মনে রাখলাম: " + key + " হলো " + value + "।"
+                                    : style == 2 ? "याद रख लिया: " + key + " है " + value + "।"
+                                    : style == 3 ? "Mone rakhlam: " + key + " holo " + value + "."
+                                    : style == 4 ? "Yaad rakh liya: " + key + " hai " + value + "."
+                                    : "Remembered: " + key + " is " + value + ".");
+                        } else {
+                            reply.say(style == 1 ? "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।"
+                                    : style == 2 ? "माफ़ करना, यह याद सेव नहीं हो पाई।"
+                                    : "Sorry, I could not save that memory.");
+                        }
+                        return true;
+                    }
+                }
+            }
+            // Free-form note: "এটা মনে রাখো তো 2447" -> নোট ১: 2447.
+            String noteKey = nextNoteKey(ctx, style == 3 ? 1 : style == 4 ? 2 : style);
+            if (saveMemory(ctx, noteKey, content)) {
+                reply.say(style == 1 ? "মনে রাখলাম: " + content + "।"
+                        : style == 2 ? "याद रख लिया: " + content + "।"
+                        : style == 3 ? "Mone rakhlam: " + content + "."
+                        : style == 4 ? "Yaad rakh liya: " + content + "."
+                        : "Remembered: " + content + ".");
+            } else {
+                reply.say(style == 1 ? "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।"
+                        : style == 2 ? "माफ़ करना, यह याद सेव नहीं हो पाई।"
+                        : "Sorry, I could not save that memory.");
+            }
+            return true;
+        }
+
+        // Search saved content when the user asks about it
+        // ("2447 মনে আছে?", "আমার বাইকের নম্বর কি?").
+        boolean asks = clean.contains("মনে আছে") || clean.contains("মনে রেখেছো")
+                || clean.contains("याद है") || clean.contains("mone ache")
+                || clean.contains("yaad hai") || clean.contains("do you remember")
+                || clean.startsWith("আমার ") || clean.startsWith("मेरा ")
+                || clean.startsWith("मेरी ") || clean.contains(" কি")
+                || clean.contains(" কী") || clean.contains(" क्या")
+                || clean.startsWith("what is ") || clean.startsWith("what was ");
+        if (asks) {
+            String bestKey = null;
+            String bestValue = null;
+            int bestScore = 0;
+            for (String[] kv : listMemories(ctx)) {
+                String key = kv[0].toLowerCase(Locale.ENGLISH);
+                String value = kv[1].toLowerCase(Locale.ENGLISH);
+                int score = 0;
+                if (!value.isEmpty() && clean.contains(value)) score += 10;
+                if (!key.isEmpty() && clean.contains(key)) score += 8;
+                for (String w : (key + " " + value).split(" ")) {
+                    if (w.length() >= 2 && clean.contains(w)) score++;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestKey = kv[0];
+                    bestValue = kv[1];
+                }
+            }
+            if (bestKey != null && bestScore >= 2) {
+                int replyStyle = detectLang(text);
+                if (replyStyle == 0) replyStyle = lang;
+                reply.say(loc(replyStyle,
+                        "Yes, I remember: " + bestKey + " is " + bestValue + ".",
+                        "হ্যাঁ, মনে আছে: " + bestKey + " হলো " + bestValue + "।",
+                        "हाँ, याद है: " + bestKey + " है " + bestValue + "।"));
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String recallMemory(Context ctx, String key) {
@@ -3623,7 +3892,7 @@ public class CommandEngine {
             if (kv.length == 2 && kv[0].equalsIgnoreCase(key)) { removed = true; continue; }
             sb.append(pair).append("\u001f");
         }
-        if (removed) ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).edit().putString("all", sb.toString()).apply();
+        if (removed) ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).edit().putString("all", sb.toString()).commit();
         return removed;
     }
 
@@ -3655,8 +3924,8 @@ public class CommandEngine {
     }
 
     /** Save one fact from the Memory page. */
-    public static void addMemory(Context ctx, String key, String value) {
-        saveMemory(ctx, key, value);
+    public static boolean addMemory(Context ctx, String key, String value) {
+        return saveMemory(ctx, key, value);
     }
 
     /** Delete one fact from the Memory page. */
@@ -3666,7 +3935,7 @@ public class CommandEngine {
 
     /** Delete every fact from the Memory page. */
     public static void clearMemories(Context ctx) {
-        ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).edit().putString("all", "").apply();
+        ctx.getSharedPreferences("memories", Context.MODE_PRIVATE).edit().putString("all", "").commit();
     }
 
     /** Drop "my " / "আমার " from the start of a memory key. */

@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.60</string>
+    <string name="footer">Black Mask AI  •  v4.9.61</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -129,7 +129,7 @@
     <string name="tools_ex_23">“whatsapp Maa I am coming likho” — types it in WhatsApp, never sends</string>
     <string name="memory_btn">My memories</string>
     <string name="memory_title">Memories</string>
-    <string name="memory_hint">Say: remember my bike number is WB12AB3456. Ask: what is my bike number?</string>
+    <string name="memory_hint">Say: remember 2447, or remember my bike number is WB12AB3456. Ask: what do you remember?</string>
     <string name="memory_add">Add</string>
     <string name="memory_key">What (e.g. bike number)</string>
     <string name="memory_value">Value (e.g. WB12AB3456)</string>
@@ -301,4 +301,24 @@
     <string name="autoreply_status_off">Auto-reply is OFF</string>
     <string name="autoreply_need_notif">Notification access is off — auto-reply cannot see messages without it.</string>
     <string name="autoreply_open_notif">Enable notification access</string>
+    <string name="status_saver_btn">WhatsApp Status Saver</string>
+    <string name="status_saver_title">Status Saver</string>
+    <string name="status_saver_sub">Save WhatsApp status photos and videos to your gallery.</string>
+    <string name="status_saver_steps">1) First open WhatsApp and view the status.
+2) Come back here and tap the permission button.
+3) Choose the .Statuses folder, then tap \'Use this folder\' / Allow.
+
+Only statuses you have already viewed in WhatsApp will appear here.</string>
+    <string name="status_saver_grant">Give folder permission</string>
+    <string name="status_saver_change">Change folder</string>
+    <string name="status_saver_refresh">Refresh</string>
+    <string name="status_saver_empty">No status found yet. First view a status in WhatsApp, then come back here.</string>
+    <string name="status_saver_loading">Loading statuses...</string>
+    <string name="status_saver_save">Save</string>
+    <string name="status_saver_share">Share</string>
+    <string name="status_saver_play">Play</string>
+    <string name="status_saver_saved">Saved to gallery: BlackMaskStatus</string>
+    <string name="status_saver_save_fail">Could not save. Try again.</string>
+    <string name="status_saver_share_fail">Could not share this status.</string>
+    <string name="status_saver_folder_hint">Pick this folder: Android › media › com.whatsapp › WhatsApp › Media › .Statuses</string>
 </resources>

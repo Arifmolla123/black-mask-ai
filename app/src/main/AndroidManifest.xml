@@ -71,6 +71,11 @@
             android:name=".MemoryActivity"
             android:exported="false" />
 
+        <!-- WhatsApp Status Saver (v4.9.61): SAF folder access, own page. -->
+        <activity
+            android:name=".StatusSaverActivity"
+            android:exported="false" />
+
         <!-- Screen recording (v4.9.50): asks Android's one-time capture permission. -->
         <activity
             android:name=".ScreenRecordActivity"

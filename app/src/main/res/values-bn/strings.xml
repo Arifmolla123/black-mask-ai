@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.60</string>
+    <string name="footer">Black Mask AI  •  v4.9.61</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -129,7 +129,7 @@
     <string name="tools_ex_23">“WhatsApp-এ মাকে আমি আসছি লিখে দাও” — লিখে দেবে, পাঠাবে না</string>
     <string name="memory_btn">আমার স্মৃতি</string>
     <string name="memory_title">স্মৃতি</string>
-    <string name="memory_hint">বলো: মনে রাখো আমার বাইকের নম্বর হলো WB12AB3456। জিজ্ঞেস করো: আমার বাইকের নম্বর কি?</string>
+    <string name="memory_hint">বলো: এটা মনে রাখো তো 2447। বা: মনে রাখো আমার বাইকের নম্বর হলো WB12AB3456। জিজ্ঞেস করো: কি কি মনে রেখেছো?</string>
     <string name="memory_add">যোগ করো</string>
     <string name="memory_key">কী (যেমন: বাইকের নম্বর)</string>
     <string name="memory_value">মান (যেমন: WB12AB3456)</string>
@@ -301,4 +301,24 @@
     <string name="autoreply_status_off">অটো-রিপ্লাই বন্ধ আছে</string>
     <string name="autoreply_need_notif">নোটিফিকেশন অ্যাক্সেস বন্ধ আছে — এটা ছাড়া অটো-রিপ্লাই মেসেজ দেখতে পাবে না।</string>
     <string name="autoreply_open_notif">নোটিফিকেশন অ্যাক্সেস চালু করো</string>
+    <string name="status_saver_btn">স্ট্যাটাস সেভার</string>
+    <string name="status_saver_title">স্ট্যাটাস সেভার</string>
+    <string name="status_saver_sub">WhatsApp স্ট্যাটাসের ছবি আর ভিডিও গ্যালারিতে সেভ করো।</string>
+    <string name="status_saver_steps">১) আগে WhatsApp খুলে স্ট্যাটাসটা দেখো।
+২) এখানে এসে অনুমতির বাটনে চাপ দাও।
+৩) .Statuses ফোল্ডারটা বেছে \'Use this folder\' / Allow চাপো।
+
+শুধু WhatsApp-এ আগে দেখা স্ট্যাটাসই এখানে আসবে।</string>
+    <string name="status_saver_grant">ফোল্ডারের অনুমতি দাও</string>
+    <string name="status_saver_change">ফোল্ডার বদলাও</string>
+    <string name="status_saver_refresh">আবার দেখো</string>
+    <string name="status_saver_empty">এখনো কোনো স্ট্যাটাস পাইনি। আগে WhatsApp-এ স্ট্যাটাস দেখো, তারপর এখানে এসো।</string>
+    <string name="status_saver_loading">স্ট্যাটাস খুঁজছি...</string>
+    <string name="status_saver_save">সেভ করো</string>
+    <string name="status_saver_share">শেয়ার করো</string>
+    <string name="status_saver_play">চালাও</string>
+    <string name="status_saver_saved">গ্যালারিতে সেভ হয়েছে: BlackMaskStatus</string>
+    <string name="status_saver_save_fail">সেভ হলো না। আবার চেষ্টা করো।</string>
+    <string name="status_saver_share_fail">এই স্ট্যাটাসটা শেয়ার করা গেল না।</string>
+    <string name="status_saver_folder_hint">এই ফোল্ডারটা বেছে নাও: Android › media › com.whatsapp › WhatsApp › Media › .Statuses</string>
 </resources>
