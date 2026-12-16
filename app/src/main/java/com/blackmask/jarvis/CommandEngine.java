@@ -224,6 +224,9 @@ public class CommandEngine {
             {"tomorrow 6 am wake me and tell weather", "plan", "tomorrow", "wake"},
             {"what did i say yesterday", "yesterday", "said", "remember"},
             {"plan my day", "day", "today", "plan"},
+            {"who messaged today", "messaged", "summary"},
+            {"my taught commands", "taught", "teach"},
+            {"my habits", "habit", "habits"},
 
 
             {"what is the time", "time"},
@@ -689,7 +692,9 @@ public class CommandEngine {
     /** System prompt for Gemini / free AI: answer in the Settings language. */
     public static String aiSystemPrompt(Context ctx, String text) {
         String base = "You are Black Mask AI, a helpful personal AI assistant built by Arif. "
-                + "Keep replies short and useful.";
+                + "Keep replies short and useful."
+                // Mood-aware talk (v4.9.74): tone follows a fresh mood.
+                + BrainStrong.moodToneNote(ctx);
         int lang = getPreferredLang(ctx);
         if (lang == 1) return base + " Reply in Bengali script (বাংলা), in a friendly tone.";
         if (lang == 2) return base + " Reply in Hindi (Devanagari script), in a friendly tone.";
@@ -829,6 +834,9 @@ public class CommandEngine {
         // Reply language = what the user chose in Settings (voice_lang).
         // Input script = what they actually typed (for names and messages).
         int lang = getPreferredLang(ctx);
+        // Strong brain (v4.9.74): mood + habit category are noted
+        // from every utterance, never consuming it.
+        BrainStrong.noteUtterance(ctx, text);
         int inputLang = detectLang(text);
         String nt = normalizeCommand(text);
         String src = inputLang == 0 ? text : nt;
@@ -988,6 +996,11 @@ public class CommandEngine {
         // never split into immediate steps, and before the alarm /
         // reminder branches so "কাল সকাল ৬টায় জাগিয়ে..." is a plan,
         // not a single alarm.
+        // Strong brain (v4.9.74): taught commands, habit offer
+        // yes/no, message summary, mood talk. After the memory
+        // handler + stop safeguard above (a taught trigger can
+        // never hijack থামো / মনে রাখো), before BrainAdvance.
+        if (BrainStrong.handle(ctx, text, lang, reply)) return true;
         if (BrainAdvance.handle(ctx, text, lang, reply)) return true;
 
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
@@ -3448,7 +3461,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day); who messaged today (only when asking who messaged today / today's message summary); my taught commands (only when asking which taught commands exist); my habits (only when asking what habits were learned). If the user TEACHES a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), or says a phrase that might be a taught trigger, reply with the user's exact words as the cmd. "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }

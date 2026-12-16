@@ -9,6 +9,7 @@ import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
@@ -418,6 +419,10 @@ public class JarvisService extends Service {
             }
         });
         startForeground(NOTIF_ID, buildNotification(getString(R.string.notif_ready)));
+        try {
+            registerReceiver(batteryReceiver,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        } catch (Exception ignored) {}
         SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
         if (p.getBoolean("float_mic", false)) showFloatMic();
         updateSosShake();
@@ -447,7 +452,20 @@ public class JarvisService extends Service {
                     }
                 }
             } catch (Exception ignored) {}
+            // Strong brain (v4.9.74): phone guardian + habit offer
+            // ride this same 15-minute tick - no extra wake-ups.
+            BrainStrong.checkGuardian(JarvisService.this);
+            BrainStrong.checkHabitOffer(JarvisService.this, false);
             handler.postDelayed(this, 15 * 60 * 1000);
+        }
+    };
+
+    /** Battery changes (v4.9.74): guardian reacts as soon as the
+     *  level crosses 20% / 10%, not only on the 15-minute tick. */
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            BrainStrong.checkGuardian(JarvisService.this);
         }
     };
 
@@ -1381,6 +1399,7 @@ public class JarvisService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(locationRecorder);
+        try { unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
         hideFloatMic();
         stopLive();
         if (sensorManager != null && shakeListener != null) {

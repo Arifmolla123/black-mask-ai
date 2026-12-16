@@ -133,7 +133,7 @@ public class BlackMaskNotificationService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
-        if (!isChatPkg(pkg)) return;
+        if (pkg != null && pkg.equals(getPackageName())) return;
         SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null) return;
@@ -144,6 +144,16 @@ public class BlackMaskNotificationService extends NotificationListenerService {
         String msg = text.toString().trim();
         if (sender.isEmpty() || msg.isEmpty()) return;
         if (sender.contains("Black Mask")) return;
+        // All-message summary (v4.9.74): record today's incoming
+        // notifications from every app (not our own / system, not
+        // group summaries or ongoing players). OTP/bank/password
+        // text is hidden inside BrainStrong, never stored.
+        boolean groupSummary = (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+        boolean ongoing = (n.flags & Notification.FLAG_ONGOING_EVENT) != 0;
+        if (!groupSummary && !ongoing) {
+            BrainStrong.recordMessage(this, pkg, sender, msg);
+        }
+        if (!isChatPkg(pkg)) return;
         // Remember the last message seen, so the owner can check in
         // More Settings whether the app saw a message at all (v4.9.20:
         // this is the first thing to look at when a reply is missing).

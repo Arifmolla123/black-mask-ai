@@ -4,21 +4,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.util.Base64;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Company email finder + sender (v4.9.71, Arif's words: "কি কি
@@ -32,12 +25,13 @@ import javax.net.ssl.SSLSocketFactory;
  *    official addresses, UNKNOWN if unsure, never invented.
  *    The found address is shown/spoken for his yes/no.
  * 3. AI drafts a professional English email; subject + summary
- *    are spoken; he says "পাঠাও" to send.
- * 4. Sending: Gmail compose intent prefilled (he taps Send once,
- *    no password stored) by default. If he saved a Gmail address
- *    + app password in Settings, direct SMTP-over-TLS is tried
- *    first and compose is the fallback. Credentials are never
- *    logged; chat log keeps only company + subject.
+ *    are spoken; he says "পাঠাও" to open it ready to send.
+ * 4. Sending (v4.9.74, Arif's order: "জিমেইল অপশনটা মুছে দাও, আমি
+ *    যেনো হাত দিয়ে পাঠাতে পারি, কেনো না ভুলভাল ইমেইল যদি চলে
+ *    যায়"): the app NEVER sends email itself. There is no direct
+ *    send and no stored mail password. Gmail compose opens with
+ *    everything prefilled and HE taps Send by hand, after seeing
+ *    the address and the draft. Chat log keeps company + subject.
  */
 public class CompanyEmail {
 
@@ -221,11 +215,11 @@ public class CompanyEmail {
             cp(appCtx).edit().putString("email_address", address).apply();
             saveState(appCtx, "await_address_confirm", style);
             deliver(appCtx, loc(style,
-                    "Found " + company + "'s email: " + address + ". Shall I send here? Say yes or no.",
-                    company + "-এর ইমেইল পেয়েছি: " + address + " — এখানে পাঠাবো? হ্যাঁ বা না বলো।",
-                    company + " का ईमेल मिला: " + address + " — यहाँ भेजूँ? हाँ या नहीं बोलो।",
-                    company + " er email peyechi: " + address + " — ekhane pathabo? Hyan ba na bolo.",
-                    company + " ka email mila: " + address + " — yahan bhejyun? Haan ya nahi bolo."));
+                    "Found " + company + "'s email: " + address + ". Shall I write the email to this address? Say yes or no. You will tap Send yourself.",
+                    company + "-এর ইমেইল পেয়েছি: " + address + " — এই ঠিকানায় ইমেইল লিখবো? হ্যাঁ বা না বলো। Send তুমি নিজে হাতে টিপবে।",
+                    company + " का ईमेल मिला: " + address + " — इस पते पर ईमेल लिखूँ? हाँ या नहीं बोलो। Send तुम खुद दबाओगे।",
+                    company + " er email peyechi: " + address + " — ei thikanay email likhbo? Hyan ba na bolo. Send tumi nije hate tipbe.",
+                    company + " ka email mila: " + address + " — is pate par email likhun? Haan ya nahi bolo. Send tum khud dabaoge."));
         }).start();
     }
 
@@ -277,20 +271,22 @@ public class CompanyEmail {
             ArrayList<String> chunks = new ArrayList<>();
             chunks.add(loc(style,
                     "Email is ready for " + company + ". Subject: " + subject
-                            + ". Say send, and I will send it.",
+                            + ". Say send and I will open Gmail with it ready - you tap Send yourself, I never send it.",
                     company + "-এর জন্য ইমেইল তৈরি। বিষয়: " + subject
-                            + "। \"পাঠাও\" বললেই পাঠিয়ে দেবো।",
+                            + "। \"পাঠাও\" বললে Gmail খুলবো ইমেইল লেখা অবস্থায় — Send তুমি নিজে হাতে টিপবে, আমি নিজে থেকে পাঠাই না।",
                     company + " के लिए ईमेल तैयार है। विषय: " + subject
-                            + "। \"भेजो\" बोलते ही भेज दूँगा।",
+                            + "। \"भेजो\" बोलो तो Gmail खोलूँगा ईमेल लिखा हुआ — Send तुम खुद दबाओगे, मैं खुद नहीं भेजता।",
                     company + " er jonno email toiri. Subject: " + subject
-                            + ". \"Pathao\" bollei pathiye debo.",
+                            + ". \"Pathao\" bolle Gmail khulbo email lekha obosthay — Send tumi nije hate tipbe, ami nije theke pathai na.",
                     company + " ke liye email taiyaar hai. Subject: " + subject
-                            + ". \"Bhejo\" bolte hi bhej dunga."));
+                            + ". \"Bhejo\" bolo to Gmail kholunga email likha hua — Send tum khud dabaoge, main khud nahi bhejta."));
             JarvisService.speakQueued(appCtx, chunks);
         }).start();
     }
 
-    /** Final send after his confirmation. */
+    /** Final step after his confirmation (v4.9.74): open Gmail
+     *  compose prefilled - HE taps Send by hand. The app never
+     *  sends email itself, so a wrong email can never go out. */
     private static void sendEmail(Context ctx, int style, CommandEngine.Reply reply) {
         SharedPreferences p = cp(ctx);
         final String company = p.getString("email_company", "");
@@ -306,54 +302,15 @@ public class CompanyEmail {
                     "Email ki jankari kho gayi. Phir bolo."));
             return;
         }
-        SharedPreferences jarvis = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
-        final String gmail = jarvis.getString("gmail_address", "").trim();
-        final String appPass = jarvis.getString("gmail_app_password", "").trim();
-        final Context appCtx = ctx.getApplicationContext();
-        if (!gmail.isEmpty() && !appPass.isEmpty()) {
-            reply.say(loc(style, "Sending the email to " + company + "...",
-                    company + "-কে ইমেইল পাঠাচ্ছি...",
-                    company + " को ईमेल भेज रहा हूँ...",
-                    company + " ke email pathachhi...",
-                    company + " ko email bhej raha hoon."));
-            new Thread(() -> {
-                boolean ok = smtpSend(gmail, appPass, address, subject, body);
-                if (ok) {
-                    JarvisService.logLine(appCtx, "BLACK MASK",
-                            "Email sent to " + company + " — " + subject);
-                    deliver(appCtx, loc(style,
-                            "Email sent to " + company + " at " + address + ".",
-                            company + "-কে ইমেইল পাঠানো হয়ে গেছে: " + address,
-                            company + " को ईमेल भेज दिया गया: " + address,
-                            company + " ke email pathano hoye geche: " + address,
-                            company + " ko email bhej diya gaya: " + address));
-                } else {
-                    deliver(appCtx, loc(style,
-                            "Direct sending failed, so I am opening Gmail with the email "
-                                    + "ready. Just tap Send.",
-                            "সরাসরি পাঠানো গেল না, তাই Gmail খুলে দিচ্ছি ইমেইল লেখা অবস্থায়। "
-                                    + "শুধু Send টিপো।",
-                            "सीधे भेजना नहीं हुआ, इसलिए Gmail खोल रहा हूँ ईमेल लिखा हुआ। "
-                                    + "बस Send दबाओ।",
-                            "Sorasori pathano gelo na, tai Gmail khule dichhi email lekha obosthay. "
-                                    + "Shudhu Send tipo.",
-                            "Seedha bhejna nahi hua, isliye Gmail khol raha hoon email likha hua. "
-                                    + "Bas Send dabao."));
-                    openCompose(appCtx, address, subject, body);
-                }
-            }).start();
-            return;
-        }
-        // Default route: Gmail compose, everything prefilled.
         JarvisService.logLine(ctx, "BLACK MASK",
                 "Email ready for " + company + " — " + subject);
         openCompose(ctx, address, subject, body);
         reply.say(loc(style,
-                "Gmail is open with the email to " + company + " ready. Just tap Send.",
-                "Gmail খুললাম, " + company + "-এর ইমেইল সব লেখা আছে। শুধু Send টিপো।",
-                "Gmail खोल दिया, " + company + " का ईमेल सब लिखा है। बस Send दबाओ।",
-                "Gmail khullam, " + company + " er email sob lekha ache. Shudhu Send tipo.",
-                "Gmail khol diya, " + company + " ka email sab likha hai. Bas Send dabao."));
+                "Gmail is open with the email to " + company + " ready. Check it and tap Send yourself - I never send it.",
+                "Gmail খুললাম, " + company + "-এর ইমেইল সব লেখা আছে। দেখে নিজে হাতে Send টিপো — আমি নিজে থেকে পাঠাই না।",
+                "Gmail खोल दिया, " + company + " का ईमेल सब लिखा है। देखकर खुद Send दबाओ — मैं खुद नहीं भेजता।",
+                "Gmail khullam, " + company + " er email sob lekha ache. Dekhe nije hate Send tipo — ami nije theke pathai na.",
+                "Gmail khol diya, " + company + " ka email sab likha hai. Dekhkar khud Send dabao — main khud nahi bhejta."));
     }
 
     private static void openCompose(Context ctx, String address,
@@ -377,75 +334,6 @@ public class CompanyEmail {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception ignored) {}
         }
-    }
-
-    /**
-     * Minimal SMTP-over-TLS to smtp.gmail.com:465 with an app
-     * password. Plain sockets, zero dependencies. Credentials are
-     * used only for AUTH and never logged.
-     */
-    private static boolean smtpSend(String from, String appPass, String to,
-                                    String subject, String body) {
-        SSLSocket socket = null;
-        try {
-            socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
-            socket.connect(new InetSocketAddress("smtp.gmail.com", 465), 20000);
-            socket.setSoTimeout(20000);
-            BufferedReader in = new BufferedReader(
-                    new InputStreamReader(socket.getInputStream(), "UTF-8"));
-            OutputStream out = socket.getOutputStream();
-            if (!expect(in, 220)) return false;
-            if (!cmd(in, out, "EHLO blackmask", 250)) return false;
-            if (!cmd(in, out, "AUTH LOGIN", 334)) return false;
-            if (!cmd(in, out, Base64.encodeToString(
-                    from.getBytes("UTF-8"), Base64.NO_WRAP), 334)) return false;
-            if (!cmd(in, out, Base64.encodeToString(
-                    appPass.getBytes("UTF-8"), Base64.NO_WRAP), 235)) return false;
-            if (!cmd(in, out, "MAIL FROM:<" + from + ">", 250)) return false;
-            if (!cmd(in, out, "RCPT TO:<" + to + ">", 250)) return false;
-            if (!cmd(in, out, "DATA", 354)) return false;
-            String b64Body = Base64.encodeToString(body.getBytes("UTF-8"), Base64.DEFAULT);
-            String msg = "From: Arif <" + from + ">\r\n"
-                    + "To: <" + to + ">\r\n"
-                    + "Subject: " + subject.replaceAll("[\\r\\n]+", " ") + "\r\n"
-                    + "MIME-Version: 1.0\r\n"
-                    + "Content-Type: text/plain; charset=UTF-8\r\n"
-                    + "Content-Transfer-Encoding: base64\r\n\r\n"
-                    + b64Body + "\r\n.\r\n";
-            out.write(msg.getBytes("UTF-8"));
-            out.flush();
-            if (!expect(in, 250)) return false;
-            cmd(in, out, "QUIT", 221);
-            return true;
-        } catch (Exception e) {
-            return false;
-        } finally {
-            if (socket != null) {
-                try { socket.close(); } catch (Exception ignored) {}
-            }
-        }
-    }
-
-    private static boolean cmd(BufferedReader in, OutputStream out,
-                               String line, int code) throws Exception {
-        out.write((line + "\r\n").getBytes("UTF-8"));
-        out.flush();
-        return expect(in, code);
-    }
-
-    /** Read a (possibly multi-line) SMTP reply, check its code. */
-    private static boolean expect(BufferedReader in, int code) throws Exception {
-        String line;
-        while ((line = in.readLine()) != null) {
-            if (line.length() >= 4 && Character.isDigit(line.charAt(0))
-                    && line.charAt(3) == ' ') {
-                return line.startsWith(String.valueOf(code));
-            }
-            if (line.length() == 3 && Character.isDigit(line.charAt(0))) {
-                return line.startsWith(String.valueOf(code));
-            }
-        }
-        return false;
     }
 
     private static JSONObject parseJson(String raw) {

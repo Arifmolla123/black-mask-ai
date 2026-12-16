@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.73</string>
+    <string name="footer">Black Mask AI  •  v4.9.74</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -345,14 +345,17 @@
     <string name="tools_ex_26">“इसका जवाब दो” — चैट बॉक्स में जवाब लिख देगा, भेजेगा नहीं</string>
     <string name="tools_ex_27">“स्क्रीन से याद रखो” — स्क्रीन की ज़रूरी चीज़ मेमोरी में सेव करेगा</string>
     <string name="tools_ex_28">“कौन सा गाना बज रहा है?” — सुनकर गाने का नाम बताएगा</string>
-    <string name="tools_ex_29">“Jio कंपनी को ईमेल भेजो, नेट काम नहीं कर रहा” — ईमेल खोजकर लिखेगा, तुम्हारी हाँ पर भेजेगा</string>
+    <string name="tools_ex_29">“Jio कंपनी को ईमेल भेजो, नेट काम नहीं कर रहा” — ईमेल खोजकर लिख देगा, Send तुम खुद दबाओगे</string>
     <string name="tools_ex_30">“कल सुबह 6 बजे जगाओ और मौसम बताओ” — योजना रखकर समय पर करेगा</string>
     <string name="tools_ex_31">“कल क्या कहा था?” — पुरानी बात याद करके बताएगा</string>
     <string name="tools_ex_32">“आज का दिन सजा दो” — मौसम, काम, मिस्ड कॉल सब सजाकर बताएगा</string>
-    <string name="settings_gmail_title">GMAIL सीधा भेजना  •  वैकल्पिक</string>
-    <string name="settings_gmail_hint">Gmail पता और app password सेव करो तो कंपनी ईमेल सीधे जाएगा। नहीं तो Gmail खुलेगा ईमेल लिखा हुआ, बस Send दबाओ।</string>
-    <string name="gmail_input_hint">तुम्हारा Gmail पता</string>
-    <string name="gmail_pass_hint">Gmail app password</string>
-    <string name="save_gmail">Gmail सेव करो</string>
-    <string name="toast_gmail_saved">Gmail सेव हो गया</string>
+    <string name="tools_ex_33">“अगर मैं 'घर आ गया' कहूँ तो माँ को मैसेज भेजो” — कमांड सिखाओ; बाद में सिर्फ 'घर आ गया' कहो। सूची: “सिखाए कमांड”</string>
+    <string name="tools_ex_34">“मेरी आदत क्या सीखी” — रोज़ एक ही समय का काम सीखकर खुद पूछेगा</string>
+    <string name="tools_ex_35">“आज किसने मैसेज किया?” — आज के सब मैसेज का सारांश (OTP/बैंक छिपा रहेगा)</string>
+    <string name="tools_ex_36">फोन पहरेदार — बैटरी या जगह कम होने पर खुद बताएगा (Settings में बंद कर सकते हो)</string>
+    <string name="tools_ex_37">“मन खराब है” — मन समझकर नरम बात करेगा</string>
+    <string name="habit_toggle">आदत सीखना</string>
+    <string name="habit_desc">सिर्फ काम की किस्म और समय नोट करता है (तुम्हारी बात नहीं); कुछ दिन एक ही समय पर एक ही काम हो तो खुद पूछेगा</string>
+    <string name="guardian_toggle">फोन पहरेदार</string>
+    <string name="guardian_desc">बैटरी 20%/10% होने पर या जगह लगभग खत्म होने पर खुद चेतावनी देगा; रात में सिर्फ notification, आवाज़ नहीं</string>
 </resources>
