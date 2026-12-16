@@ -1,7 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Primary action button: Black Mask red pill -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <solid android:color="#FF2A3C" />
-</shape>
+<!-- Primary button (v4.9.60): red gradient pill with a bright neon
+     rim; pressing flashes brighter with a white-hot ripple, like a
+     small lightning strike. Ripple is clipped to the pill by the mask. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#80FFFFFF">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="#FFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <selector>
+            <item android:state_pressed="true">
+                <shape android:shape="rectangle">
+                    <corners android:radius="24dp" />
+                    <gradient
+                        android:angle="135"
+                        android:startColor="#FF6B7A"
+                        android:endColor="#FF2A3C"
+                        android:type="linear" />
+                    <stroke
+                        android:width="1.5dp"
+                        android:color="#FFD6DA" />
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="24dp" />
+                    <gradient
+                        android:angle="135"
+                        android:startColor="#FF3D4E"
+                        android:endColor="#D81B30"
+                        android:type="linear" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#99FF8A94" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

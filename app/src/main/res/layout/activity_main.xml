@@ -40,10 +40,11 @@
 
     <!-- Bottom navigation -->
     <LinearLayout
+        android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="#0B1020"
+        android:background="@drawable/nav_bar_bg"
         android:paddingTop="4dp"
         android:paddingBottom="4dp">
 

@@ -14,6 +14,8 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.provider.ContactsContract;
 import android.net.Uri;
 import android.os.BatteryManager;
@@ -26,6 +28,12 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -78,6 +86,7 @@ public class MainActivity extends Activity {
     private static final String[] MODELS = {"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"};
 
     private TextView chatLog;
+    private LinearLayout chatBubbles;
     private ScrollView scroll;
     private EditText input;
     private EditText keyInput;
@@ -124,6 +133,7 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         chatLog = findViewById(R.id.chatLog);
+        chatBubbles = findViewById(R.id.chatBubbles);
         scroll = findViewById(R.id.scroll);
         // Delete the whole chat history (v4.9.26): asks first, then
         // clears the saved history too.
@@ -134,6 +144,7 @@ public class MainActivity extends Activity {
                     .setMessage(getString(R.string.chat_delete_msg))
                     .setPositiveButton(getString(R.string.chat_delete), (d, w) -> {
                         chatLog.setText("");
+                        if (chatBubbles != null) chatBubbles.removeAllViews();
                         saveHistory();
                     })
                     .setNegativeButton(android.R.string.cancel, null)
@@ -503,6 +514,7 @@ public class MainActivity extends Activity {
         String history = prefs.getString(KEY_HISTORY, "");
         if (!history.isEmpty()) {
             chatLog.setText(history);
+            renderBubbles(history);
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         } else {
             int wLang = CommandEngine.getPreferredLang(this);
@@ -915,13 +927,93 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if ("__CLEAR__".equals(text)) {
                 chatLog.setText("");
+                if (chatBubbles != null) chatBubbles.removeAllViews();
                 saveHistory();
                 return;
             }
             chatLog.append("\n" + who + ": " + text + "\n");
+            addBubble(who, text);
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             saveHistory();
         });
+    }
+
+
+    // ---------- chat bubbles (v4.9.60 display only) ----------
+    // The saved history stays the same plain text it always was
+    // ("\nYou: ...\n" / "\nBLACK MASK: ...\n" in chatLog, hidden);
+    // bubbles are rendered from it: user = red gradient on the right,
+    // AI = translucent glass on the left.
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void addBubble(String who, String text) {
+        if (chatBubbles == null || text == null) return;
+        boolean user = "You".equals(who);
+        TextView tv = new TextView(this);
+        String label = (user ? "You" : "BLACK MASK") + "\n";
+        SpannableString ss = new SpannableString(label + text);
+        ss.setSpan(new RelativeSizeSpan(0.72f), 0, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new StyleSpan(Typeface.BOLD), 0, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new ForegroundColorSpan(
+                        Color.parseColor(user ? "#FFD6DA" : "#FF8A94")),
+                0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tv.setText(ss);
+        tv.setTextColor(Color.parseColor(user ? "#FFFFFF" : "#E8ECF1"));
+        tv.setTextSize(15);
+        tv.setTextIsSelectable(true);
+        tv.setBackgroundResource(user ? R.drawable.bubble_user : R.drawable.bubble_ai);
+        tv.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tv.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.8f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.gravity = user ? Gravity.END : Gravity.START;
+        lp.setMargins(user ? dp(40) : 0, dp(4), user ? 0 : dp(40), dp(4));
+        tv.setLayoutParams(lp);
+        chatBubbles.addView(tv);
+        while (chatBubbles.getChildCount() > 160) chatBubbles.removeViewAt(0);
+    }
+
+    /** Rebuild all bubbles from the plain-text history (restore/clear). */
+    private void renderBubbles(String history) {
+        if (chatBubbles == null) return;
+        chatBubbles.removeAllViews();
+        if (history == null || history.trim().isEmpty()) return;
+        String[] markers = {"\nYou: ", "\nBLACK MASK: "};
+        String[] whos = {"You", "BLACK MASK"};
+        List<String[]> msgs = new ArrayList<>();
+        int pos = 0;
+        while (pos < history.length()) {
+            int next = -1, which = -1;
+            for (int i = 0; i < markers.length; i++) {
+                int idx = history.indexOf(markers[i], pos);
+                if (idx >= 0 && (next < 0 || idx < next)) { next = idx; which = i; }
+            }
+            if (next < 0) break;
+            int start = next + markers[which].length();
+            int end = history.length();
+            for (String m : markers) {
+                int idx = history.indexOf(m, start);
+                if (idx >= 0 && idx < end) end = idx;
+            }
+            String text = history.substring(start, end).trim();
+            if (!text.isEmpty()) msgs.add(new String[]{whos[which], text});
+            pos = end;
+        }
+        if (msgs.isEmpty()) {
+            addBubble("BLACK MASK", history.trim());
+            return;
+        }
+        // Only the latest 120 bubbles are drawn; the full plain history
+        // is still saved exactly as before.
+        for (int i = Math.max(0, msgs.size() - 120); i < msgs.size(); i++) {
+            addBubble(msgs.get(i)[0], msgs.get(i)[1]);
+        }
     }
 
     private void saveHistory() {
@@ -1008,6 +1100,7 @@ public class MainActivity extends Activity {
             String log = chatLog.getText().toString();
             log = log.replace("\nBLACK MASK: Thinking...\n", "");
             chatLog.setText(log);
+            renderBubbles(log);
             saveHistory();
         });
     }

@@ -1,10 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Secondary button: dark card pill with a subtle border -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <solid android:color="#1A2138" />
-    <stroke
-        android:width="1dp"
-        android:color="#2A3450" />
-</shape>
+<!-- Secondary button (v4.9.60): dark glass pill with a faint neon rim;
+     pressing lights it red with a red ripple flash. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#66FF2A3C">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="#FFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <selector>
+            <item android:state_pressed="true">
+                <shape android:shape="rectangle">
+                    <corners android:radius="24dp" />
+                    <solid android:color="#4A1220" />
+                    <stroke
+                        android:width="1.5dp"
+                        android:color="#FF5C6C" />
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="24dp" />
+                    <solid android:color="#1A2138" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#59FF4657" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

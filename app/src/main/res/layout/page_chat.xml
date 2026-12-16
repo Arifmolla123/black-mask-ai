@@ -54,12 +54,29 @@
             android:background="@drawable/rounded_card_glass"
             android:padding="12dp">
 
-            <TextView
-                android:id="@+id/chatLog"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#E8ECF1"
-                android:textSize="15sp" />
+                android:orientation="vertical">
+
+                <!-- Plain-text history store (format unchanged since
+                     v4.9.26); hidden - bubbles below are the display. -->
+                <TextView
+                    android:id="@+id/chatLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#E8ECF1"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <!-- Chat bubbles (v4.9.60): user = red gradient right,
+                     AI = glass left, rendered from the plain history. -->
+                <LinearLayout
+                    android:id="@+id/chatBubbles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
         </ScrollView>
 
         <TextView
