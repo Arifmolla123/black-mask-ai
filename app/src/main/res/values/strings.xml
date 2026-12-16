@@ -349,13 +349,13 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_ex_30">“tomorrow at 6 am wake me and tell the weather” — saves a plan and does it at the time</string>
     <string name="tools_ex_31">“what did I say yesterday?” — remembers your old chats</string>
     <string name="tools_ex_32">“plan my day” — weather, work, missed calls, all arranged</string>
-    <string name="tools_ex_33">“when I say I'm home, message Maa” — teach a command; later just say “I'm home”. Hear the list: “my taught commands”</string>
+    <string name="tools_ex_33">“when I say I\'m home, message Maa” — teach a command; later just say “I\'m home”. Hear the list: “my taught commands”</string>
     <string name="tools_ex_34">“what habits have you learned?” — learns your daily-time work and asks by itself</string>
-    <string name="tools_ex_35">“who messaged today?” — summary of today's messages (OTP/bank stay hidden)</string>
+    <string name="tools_ex_35">“who messaged today?” — summary of today\'s messages (OTP/bank stay hidden)</string>
     <string name="tools_ex_36">Phone guardian — speaks up by itself when battery or storage runs low (switch off in Settings)</string>
     <string name="tools_ex_37">“I feel sad” — understands your mood and talks gently</string>
     <string name="habit_toggle">Habit learning</string>
     <string name="habit_desc">Notes only the kind of work and the time (never your words); after a few days at the same time it asks by itself</string>
     <string name="guardian_toggle">Phone guardian</string>
-    <string name="guardian_desc">Warns by itself when battery is 20%/10% or storage is almost full; quiet at night, notification only</string>
+    <string name="guardian_desc">Warns by itself when battery is 20%%/10%% or storage is almost full; quiet at night, notification only</string>
 </resources>
