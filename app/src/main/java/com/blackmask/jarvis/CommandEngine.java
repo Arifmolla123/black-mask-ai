@@ -834,7 +834,38 @@ public class CommandEngine {
         // may be the answer (yes / no / a name / first / second).
         // Checked before everything so the answer is never swallowed
         // by another branch; a fresh command clears the question.
+        // Alias teach (v4.9.70): "দিদি মানে বুজন" / "মনে রাখো দিদি
+        // মানে বুজন" - the spoken word is learned for that contact, so
+        // "দিদিকে কল করো" dials Bújàñ next time. Before the pending
+        // question (it may BE the correction) and before the memory
+        // handler, which would otherwise save it as a note.
+        if (handleAliasTeach(ctx, text, lang, reply)) return true;
+
         if (handlePendingContact(ctx, text, t, lang, reply)) return true;
+
+        // Number-dictation calling (v4.9.70): "কল করো নয় আট সাত ..."
+        // dials the spoken digits themselves - no contact name needed,
+        // so a stylized saved name can never block the call. A
+        // wrong-length number is reported, never dialed.
+        DigitCallParser.Result digitCall = DigitCallParser.parse(text);
+        if (digitCall.attempt) {
+            if (digitCall.valid) {
+                placeCallNumber(ctx, digitCall.dial,
+                        "Calling " + digitCall.grouped + ".",
+                        digitCall.grouped + " নম্বরে কল করছি।",
+                        digitCall.grouped + " नंबर पर कॉल कर रहा हूँ।",
+                        lang, reply);
+            } else {
+                reply.say(loc(lang,
+                        "I heard " + digitCall.digits.length() + " digits. "
+                                + "Say the full 10-digit number again, slowly.",
+                        "আমি " + digitCall.digits.length() + "টা অঙ্ক শুনেছি। "
+                                + "পুরো ১০ অঙ্কের নম্বরটা আবার ধীরে বলো।",
+                        "मैंने " + digitCall.digits.length() + " अंक सुने। "
+                                + "पूरा 10 अंक का नंबर फिर से धीरे बोलो।"));
+            }
+            return true;
+        }
 
         // Save from screen (v4.9.67): "স্ক্রিন থেকে মনে রাখো" / bare
         // "এটা মনে রাখো" with NO spoken content saves what is on the
@@ -2478,6 +2509,13 @@ public class CommandEngine {
      * or similar name never silently dials the wrong number. */
     private static void resolveAndAct(Context ctx, String action, String name,
                                       String message, int lang, Reply reply) {
+        // Learned alias (v4.9.70): a spoken word Arif taught us
+        // ("দিদি" -> Bújàñ) dials directly, whatever the saved style.
+        ContactMatcher.Candidate alias = lookupAlias(ctx, name);
+        if (alias != null) {
+            executeContactAction(ctx, action, alias, message, lang, reply);
+            return;
+        }
         ContactMatcher.Result r;
         try {
             r = ContactMatcher.pick(allContacts(ctx), name);
@@ -2495,8 +2533,16 @@ public class CommandEngine {
             return;
         }
         // Ambiguous: remember the choices and ask.
+        askPending(ctx, action, name, message, r.candidates, lang, reply);
+    }
+
+    /** Ask which contact (or, for action "alias", which contact a
+     * spoken word should be learned for). The next utterance answers. */
+    private static void askPending(Context ctx, String action, String spokenName,
+            String message, List<ContactMatcher.Candidate> candidates,
+            int lang, Reply reply) {
         StringBuilder enc = new StringBuilder();
-        for (ContactMatcher.Candidate c : r.candidates) {
+        for (ContactMatcher.Candidate c : candidates) {
             if (enc.length() > 0) enc.append('\u001e');
             enc.append(c.displayName).append('\u001f').append(c.number);
         }
@@ -2505,11 +2551,12 @@ public class CommandEngine {
                 .putString("pending_message", message == null ? "" : message)
                 .putBoolean("pending_has_message", message != null)
                 .putString("pending_candidates", enc.toString())
+                .putString("pending_spoken", spokenName == null ? "" : spokenName)
                 .putLong("pending_time", System.currentTimeMillis())
                 .apply();
         String verbBn = "call".equals(action) ? "কল" : "sms".equals(action) ? "SMS" : "WhatsApp";
-        if (r.candidates.size() == 1) {
-            ContactMatcher.Candidate c = r.candidates.get(0);
+        if (candidates.size() == 1) {
+            ContactMatcher.Candidate c = candidates.get(0);
             String who = ContactMatcher.spokenName(c.displayName);
             reply.say(loc(lang,
                     "Should I " + ("call".equals(action) ? "call " : "message ") + who
@@ -2526,12 +2573,12 @@ public class CommandEngine {
                     + ("call".equals(action) ? "call" : "message") + " - ");
             StringBuilder hi = new StringBuilder("किसको "
                     + ("call".equals(action) ? "कॉल" : "मैसेज") + " करूँ — ");
-            for (int i = 0; i < r.candidates.size(); i++) {
-                ContactMatcher.Candidate c = r.candidates.get(i);
+            for (int i = 0; i < candidates.size(); i++) {
+                ContactMatcher.Candidate c = candidates.get(i);
                 String who = ContactMatcher.spokenName(c.displayName);
                 String sep = i == 0 ? "" : ", ";
-                String orBn = i == r.candidates.size() - 1 && i > 0 ? "নাকি " : "";
-                String orEn = i == r.candidates.size() - 1 && i > 0 ? "or " : "";
+                String orBn = i == candidates.size() - 1 && i > 0 ? "নাকি " : "";
+                String orEn = i == candidates.size() - 1 && i > 0 ? "or " : "";
                 bn.append(sep).append(orBn).append(who)
                         .append(" (শেষে ").append(lastDigits(c.number)).append(")");
                 en.append(sep).append(orEn).append(who)
@@ -2557,25 +2604,11 @@ public class CommandEngine {
         String number = normalizePhone(cand.number);
         if ("call".equals(action)) {
             String dial = dialNumber(number);
-            if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE)
-                    == PackageManager.PERMISSION_GRANTED) {
-                try {
-                    TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
-                    if (tm != null) {
-                        tm.placeCall(Uri.parse("tel:" + dial), null);
-                        reply.say(loc(lang, "Calling " + who + " (" + dial + ").",
-                                who + "-কে কল করছি (" + dial + ")।",
-                                who + " को कॉल कर रहा हूँ (" + dial + ")।"));
-                        return;
-                    }
-                } catch (Exception ignored) {}
-            }
-            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dial));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
-            reply.say(loc(lang, "Opening the dialer for " + who + ". Tap call to connect.",
-                    who + "-এর নম্বর ডায়ালারে খুলছি। কল বাটনে চাপ দাও।",
-                    who + " का नंबर डायलर में खोल रहा हूँ। कॉल दबाओ।"));
+            placeCallNumber(ctx, dial,
+                    "Calling " + who + " (" + dial + ").",
+                    who + "-কে কল করছি (" + dial + ")।",
+                    who + " को कॉल कर रहा हूँ (" + dial + ")।",
+                    lang, reply);
             return;
         }
         if ("sms".equals(action)) {
@@ -2612,11 +2645,149 @@ public class CommandEngine {
         }
     }
 
+    /** Place a SIM call to a dial string, dialer fallback when the
+     * CALL_PHONE permission is missing. Shared by contact calls and
+     * number-dictation calls (v4.9.70). */
+    private static void placeCallNumber(Context ctx, String dial,
+            String sayEn, String sayBn, String sayHi, int lang, Reply reply) {
+        if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE)
+                == PackageManager.PERMISSION_GRANTED) {
+            try {
+                TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+                if (tm != null) {
+                    tm.placeCall(Uri.parse("tel:" + dial), null);
+                    reply.say(loc(lang, sayEn, sayBn, sayHi));
+                    return;
+                }
+            } catch (Exception ignored) {}
+        }
+        Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dial));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+        reply.say(loc(lang, "Opening the dialer. Tap call to connect.",
+                "ডায়ালারে নম্বর খুলছি। কল বাটনে চাপ দাও।",
+                "डायलर में नंबर खोल रहा हूँ। कॉल दबाओ।"));
+    }
+
+    // ---- Learned contact aliases (v4.9.70) ----
+    // "দিদি" -> Bújàñ's number, learned when Arif picks a candidate
+    // from an ask-first prompt or teaches "দিদি মানে বুজন". Stored
+    // under both the normalized spoken form and its transliteration,
+    // so Bengali/Roman/Hindi spellings of the same word all hit.
+
+    private static java.util.List<String> aliasKeys(String spoken) {
+        java.util.List<String> keys = new ArrayList<>();
+        String n = ContactMatcher.normalizeName(spoken);
+        if (!n.isEmpty()) keys.add(n);
+        String latin = ContactMatcher.normalizeName(
+                ContactMatcher.transliterateIndic(n));
+        if (!latin.isEmpty() && !keys.contains(latin)) keys.add(latin);
+        String flat = n.replace(" ", "");
+        if (!flat.isEmpty() && !keys.contains(flat)) keys.add(flat);
+        return keys;
+    }
+
+    private static void saveAlias(Context ctx, String spoken,
+                                  String displayName, String number) {
+        if (spoken == null || number == null || number.trim().isEmpty()) return;
+        if (!digitsOnly(spoken).isEmpty()
+                && digitsOnly(spoken).length() == spoken.replaceAll("[^0-9+ ]", "").length()
+                && digitsOnly(spoken).length() >= 7) return; // a number, not a name
+        SharedPreferences.Editor ed = ctx.getSharedPreferences(
+                "contact_alias", Context.MODE_PRIVATE).edit();
+        String value = (displayName == null ? "" : displayName) + "\u001f" + number;
+        for (String k : aliasKeys(spoken)) ed.putString(k, value);
+        ed.apply();
+    }
+
+    private static ContactMatcher.Candidate lookupAlias(Context ctx, String spoken) {
+        try {
+            SharedPreferences ap = ctx.getSharedPreferences(
+                    "contact_alias", Context.MODE_PRIVATE);
+            for (String k : aliasKeys(spoken)) {
+                String v = ap.getString(k, "");
+                if (!v.isEmpty()) {
+                    String[] f = v.split("\u001f", -1);
+                    if (f.length == 2 && !f[1].trim().isEmpty()) {
+                        return new ContactMatcher.Candidate(f[0], f[1], 100);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** "দিদি মানে বুজন" / "মনে রাখো দিদি মানে বুজন" / "bujan mane
+     * didi" / "দিদি মানে 9876543210" - teach a spoken word for a
+     * contact (or a bare number). Returns false when this is not a
+     * teach sentence, so normal memory/chat handling still runs. */
+    private static boolean handleAliasTeach(Context ctx, String text,
+                                            int lang, Reply reply) {
+        String low = text.toLowerCase(Locale.ENGLISH).trim()
+                .replaceAll("[?!।,.]+$", "").trim();
+        String marker = null;
+        for (String m : new String[]{" মানে ", " mane ", " मतलब ", " माने "}) {
+            if (low.contains(m)) { marker = m; break; }
+        }
+        if (marker == null) return false;
+        int idx = low.indexOf(marker);
+        String left = low.substring(0, idx).trim();
+        String right = low.substring(idx + marker.length()).trim();
+        boolean explicit = left.startsWith("মনে রাখো") || left.startsWith("মনে রেখো")
+                || left.startsWith("remember") || left.startsWith("yaad rakho")
+                || left.startsWith("याद रखो") || left.startsWith("याद रखना");
+        left = left.replaceFirst("^(মনে রাখো|মনে রেখো|remember|yaad rakho|याद रखो|याद रखना|আচ্ছা)\s+", "")
+                .trim();
+        right = right.replaceAll("\s*(কল করো|কল|call koro|call karo|call|করো|koro|karo)$", "")
+                .trim();
+        if (left.isEmpty() || right.isEmpty() || left.split("\\s+").length > 3) return false;
+        // Right side is a bare number: alias straight to it.
+        DigitCallParser.Result asNumber = DigitCallParser.parse("call " + right);
+        if (asNumber.valid) {
+            clearPendingContact(ctx);
+            saveAlias(ctx, left, asNumber.grouped, asNumber.dial);
+            reply.say(loc(lang,
+                    "Remembered: when you say " + left + ", I will call " + asNumber.grouped + ".",
+                    "মনে রাখলাম: " + left + " বললে " + asNumber.grouped + " নম্বরে কল করবো।",
+                    "याद रख लिया: " + left + " बोलोगे तो " + asNumber.grouped + " पर कॉल करूँगा।"));
+            return true;
+        }
+        ContactMatcher.Result r;
+        try {
+            r = ContactMatcher.pick(allContacts(ctx), right);
+        } catch (Exception e) {
+            r = null;
+        }
+        if (r != null && r.status == ContactMatcher.CONFIDENT) {
+            ContactMatcher.Candidate c = r.candidates.get(0);
+            clearPendingContact(ctx);
+            saveAlias(ctx, left, c.displayName, c.number);
+            String who = ContactMatcher.spokenName(c.displayName);
+            reply.say(loc(lang,
+                    "Remembered: " + left + " means " + who + ". Say call " + left + " and I will dial.",
+                    "মনে রাখলাম: " + left + " মানে " + who + "। এবার " + left + "কে কল করতে বললেই কল যাবে।",
+                    "याद रख लिया: " + left + " मतलब " + who + "। अब " + left + " को कॉल बोलोगे तो कॉल जाएगी।"));
+            return true;
+        }
+        if (r != null && r.status == ContactMatcher.AMBIGUOUS) {
+            askPending(ctx, "alias", left, null, r.candidates, lang, reply);
+            return true;
+        }
+        if (explicit) {
+            reply.say(loc(lang,
+                    "I could not find " + right + " in your contacts. Say the number and I will remember that.",
+                    right + "-কে কন্ট্যাক্টে পেলাম না। নম্বরটা বলো, সেটাই মনে রাখবো।",
+                    right + " कॉन्टैक्ट में नहीं मिला। नंबर बोलो, वही याद रखूँगा।"));
+            return true;
+        }
+        return false;
+    }
+
     private static void clearPendingContact(Context ctx) {
         ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
                 .remove("pending_action").remove("pending_message")
                 .remove("pending_has_message").remove("pending_candidates")
-                .remove("pending_time").apply();
+                .remove("pending_spoken").remove("pending_time").apply();
     }
 
     /** Answer to a pending "which contact?" question. Returns true if
@@ -2707,7 +2878,19 @@ public class CommandEngine {
             }
         }
         if (chosen != null) {
+            String spoken = cp.getString("pending_spoken", "");
             clearPendingContact(ctx);
+            // Learn the spoken word for this contact (v4.9.70), so
+            // next time it dials directly - stylized name or not.
+            if (!spoken.isEmpty()) saveAlias(ctx, spoken, chosen.displayName, chosen.number);
+            if ("alias".equals(action)) {
+                String who = ContactMatcher.spokenName(chosen.displayName);
+                reply.say(loc(lang,
+                        "Remembered: " + spoken + " means " + who + ".",
+                        "মনে রাখলাম: " + spoken + " মানে " + who + "।",
+                        "याद रख लिया: " + spoken + " मतलब " + who + "।"));
+                return true;
+            }
             executeContactAction(ctx, action, chosen, message, lang, reply);
             return true;
         }
@@ -2738,6 +2921,8 @@ public class CommandEngine {
                     || w.equals("karo") || w.equals("হ্যাঁ") || w.equals("হা")
                     || w.equals("yes") || w.equals("ha") || w.equals("whatsapp")
                     || w.equals("মেসেজ") || w.equals("কে") || w.equals("ke")
+                    || w.equals("না") || w.equals("নাকি") || w.equals("no")
+                    || w.equals("nahi") || w.equals("नहीं")
                     || w.equals("को") || w.equals("हाँ")) continue;
             if (sb.length() > 0) sb.append(' ');
             sb.append(w);
@@ -3206,7 +3391,7 @@ public class CommandEngine {
     private static String intentPrompt(String heard) {
         return "You turn a spoken request into one app command. Reply with ONLY JSON like {\"cmd\": \"open youtube\"} or {\"cmd\": \"\"} if it is not an action. "
                 + "The text may have speech-recognition errors; correct them from context. "
-                + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
+                + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
                 + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "

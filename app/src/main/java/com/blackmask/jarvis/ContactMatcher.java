@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Contact name matching for voice call / WhatsApp / SMS (v4.9.69).
+/** Contact name matching for voice call / WhatsApp / SMS (v4.9.70).
  *
  * Arif saves many contacts with STYLIZED names (fancy Unicode fonts
  * like 𝓡𝓪𝓱𝓲𝓶, 𝕽𝖆𝖍𝖎𝖒, ★Rahim★, emoji around the name). The old
@@ -61,7 +61,13 @@ public final class ContactMatcher {
             + "аaеeоoрpсcхxуyкkмmнhтtвbѕsіiјjһhԁd"
             // Cherokee / Tai / Mongolian lookalikes fancy-font
             // generators substitute for Latin letters.
-            + "ꭱrꭺaꮋhꮖiꮇmꪖaꪹr꠸iᠻf";
+            + "ꭱrꭺaꮋhꮖiꮇmꪖaꪹr꠸iᠻf"
+            // Superscript / modifier letters fancy names use.
+            + "ᵃaᵇbᶜcᵈdᵉeᶠfᵍgʰhⁱiʲjᵏkˡlᵐmⁿnᵒoᵖpʳrˢsᵗtᵘuᵛvʷwˣxʸyᶻz"
+            // Subscript letters.
+            + "ₐaₑeₕhᵢiⱼjₖkₗlₘmₙnₒoₚpᵣrₛsₜtᵤuᵥvₓx"
+            // Accented letters NFD does not decompose.
+            + "øođdłlðdþt";
 
     private static char lookalike(char c) {
         int i = LOOKALIKES.indexOf(c);
@@ -89,6 +95,17 @@ public final class ContactMatcher {
             if (cp > 0xFFFF) { out.append(' '); continue; }
             // Variation selectors / joiners from emoji decoration.
             if (cp == 0xFE0E || cp == 0xFE0F || cp == 0x200D || cp == 0x200C) continue;
+            // Latin combining accents (decomposed form: u + U+0301).
+            // Precomposed ú is stripped by the NFD branch below, but a
+            // name saved decomposed (Bu\u0301ja\u0300n\u0303) kept its
+            // marks and never matched the spoken plain name (v4.9.70).
+            if ((cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF)
+                    || (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF)
+                    || (cp >= 0xFE20 && cp <= 0xFE2F)) continue;
+            // Ligatures NFD leaves alone.
+            if (cp == 'ß') { out.append("ss"); continue; }
+            if (cp == 'æ' || cp == 'Æ') { out.append("ae"); continue; }
+            if (cp == 'œ' || cp == 'Œ') { out.append("oe"); continue; }
             char c = lookalike((char) cp);
             // Strip accents from Latin letters only; Indic combining
             // marks are part of the spelling and must survive.
@@ -97,8 +114,11 @@ public final class ContactMatcher {
                 for (int j = 0; j < d.length(); j++) {
                     char dc = d.charAt(j);
                     int type = Character.getType(dc);
-                    if (type != Character.NON_SPACING_MARK
-                            && type != Character.ENCLOSING_MARK) out.append(dc);
+                    if (type == Character.NON_SPACING_MARK
+                            || type == Character.ENCLOSING_MARK) continue;
+                    // Punctuation between letters (R.a.h.i.m) becomes a
+                    // space - the letters-only form then rejoins it.
+                    out.append(Character.isLetterOrDigit(dc) ? dc : ' ');
                 }
                 continue;
             }
@@ -137,7 +157,9 @@ public final class ContactMatcher {
                 .replace("zh", "j").replace("z", "j").replace("v", "b")
                 .replace("w", "b").replace("ee", "i").replace("oo", "u")
                 .replace("aa", "a").replace("ai", "e").replace("au", "o")
-                .replace("ou", "o").replace("ei", "e").replace("y", "i");
+                .replace("ou", "o").replace("ei", "e").replace("y", "i")
+                // Bengali o/u vowel slip: বোজন (bojan) is বুজন (bujan).
+                .replace("o", "u");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < r.length(); i++) {
             char c = r.charAt(i);
@@ -155,7 +177,41 @@ public final class ContactMatcher {
         if (!n.isEmpty()) out.add(n);
         String latin = normalizeName(transliterateIndic(n));
         if (!latin.isEmpty()) out.add(latin);
+        // Letters-only form (v4.9.70): symbols/spaces BETWEEN letters
+        // (B.u.j.a.n, B★u★j★a★n, "Bu jan") compare equal to "bujan".
+        for (String f : new ArrayList<>(out)) {
+            String flat = f.replace(" ", "");
+            if (!flat.isEmpty()) out.add(flat);
+        }
         return out;
+    }
+
+    // Kinship words Arif prefixes to a name ("দিদি বুজনকে কল করো",
+    // "bujan didi ke call koro"). They describe the relation, not the
+    // saved name - when a real name remains, they are dropped from the
+    // query so "Didi Bujan" finds the contact saved as Bújàñ instead
+    // of matching nothing (or a different "Didi" contact).
+    private static final Set<String> KINSHIP = new LinkedHashSet<>(java.util.Arrays.asList(
+            "দিদি", "দাদা", "ভাই", "বোন", "মা", "বাবা", "কাকা", "মামা", "খালা", "ফুপু",
+            "दीदी", "दादा", "भाई", "बहन", "माँ", "पापा",
+            "didi", "dada", "bhai", "bon", "behen", "maa", "baba", "papa",
+            "kaka", "mama", "khala", "fupu", "amar", "আমার", "मेरा", "मेरी", "mera", "meri"));
+
+    static String stripKinship(String rawName) {
+        // Leading kinship only ("দিদি বুজন", "amar didi bujan").
+        // Trailing kinship is often part of the saved name itself
+        // ("Rahim Bhai") and must not be cut.
+        String n = normalizeName(rawName);
+        String[] parts = n.split(" ");
+        int i = 0;
+        while (i < parts.length - 1 && KINSHIP.contains(parts[i])) i++;
+        if (i == 0) return rawName;
+        StringBuilder sb = new StringBuilder();
+        for (; i < parts.length; i++) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(parts[i]);
+        }
+        return sb.toString();
     }
 
     private static boolean isLatin(String s) {
@@ -199,6 +255,24 @@ public final class ContactMatcher {
             if (!found) { allTokens = false; break; }
         }
         if (allTokens) return qt.length == ct.length ? 95 : 88;
+        // Saved name's words all appear in what was spoken
+        // ("didi bujan" -> contact "bujan"): the specific name was
+        // said, the extra word is relation/filler (v4.9.70).
+        boolean contactInQuery = true;
+        for (String cw : ct) {
+            boolean found = false;
+            for (String w : qt) if (cw.equals(w)) { found = true; break; }
+            if (!found) { contactInQuery = false; break; }
+        }
+        if (contactInQuery && ct.length < qt.length) return 84;
+        // Consonant skeleton (v4.9.70): recognizer vowel slips
+        // (bujun/bujan, bojan/bujan) keep the same consonants.
+        if (latin) {
+            String qs = qf.replaceAll("[aeiou ]", "");
+            String cs = cf.replaceAll("[aeiou ]", "");
+            if (qs.length() >= 3 && qs.equals(cs)
+                    && Math.abs(qf.length() - cf.length()) <= 2) return 90;
+        }
         // Spoken name is the start of the saved name ("rahim" ->
         // "rahimuddin"): plausible, never auto-dial on this alone
         // when another candidate is close.
@@ -217,7 +291,9 @@ public final class ContactMatcher {
     /** Score a spoken name against a saved contact name, 0-100. */
     public static int score(String spokenName, String contactName) {
         int best = 0;
-        for (String q : forms(spokenName)) {
+        Set<String> queries = forms(spokenName);
+        queries.addAll(forms(stripKinship(spokenName)));
+        for (String q : queries) {
             for (String c : forms(contactName)) {
                 best = Math.max(best, scoreForm(q, c));
             }
@@ -249,7 +325,10 @@ public final class ContactMatcher {
         // Same saved name, several numbers: always ask which one.
         List<Candidate> choices = new ArrayList<>();
         for (Candidate c : scored) {
-            if (choices.size() < 3 && c.score >= top.score - 7) choices.add(c);
+            // A strong rival (Rahim Bhai at 88 next to exact Rahim)
+            // still asks - Arif may have meant the longer name.
+            if (choices.size() < 3
+                    && (c.score >= top.score - 7 || c.score >= 85)) choices.add(c);
         }
         if (top.score >= 85 && choices.size() == 1) {
             return new Result(CONFIDENT, scored.subList(0, 1));
