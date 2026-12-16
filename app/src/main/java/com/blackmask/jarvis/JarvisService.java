@@ -258,6 +258,8 @@ public class JarvisService extends Service {
         // Kill any pending smart-explain AI call too (v4.9.66): its
         // late answer must not speak after a stop tap.
         CommandEngine.screenReadGeneration++;
+        // Orb/bubble tap also cancels song listening (v4.9.71).
+        SongRecognizer.cancel();
         if (pendingSpeakQueue != null) {
             handler.removeCallbacks(pendingSpeakQueue);
             pendingSpeakQueue = null;
@@ -505,11 +507,12 @@ public class JarvisService extends Service {
                 // if it is off, wait for a fresh fix, then reply by SMS.
                 String to = intent.getStringExtra("loc_to");
                 if (to != null && !to.isEmpty()) {
-                    CommandEngine.withFreshLocation(this, 15000, () -> {
+                    CommandEngine.withFreshLocation(this, 15000, outcome -> {
                         String loc = CommandEngine.locationLink(this);
                         String msg = loc.isEmpty()
                                 ? "Black Mask AI: ফোনের লোকেশন পাওয়া যায়নি — GPS চালু করো।"
-                                : "Black Mask AI: আমি এখানে আছি: " + loc;
+                                : "Black Mask AI: আমি এখানে আছি: " + loc
+                                        + CommandEngine.locationOutcomeNote(outcome);
                         CommandEngine.sendSmsReported(this, to, msg, "LOC");
                     });
                 }

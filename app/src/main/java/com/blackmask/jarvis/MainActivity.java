@@ -178,6 +178,27 @@ public class MainActivity extends Activity {
         }
 
         keyInput.setText(prefs.getString(KEY_API, ""));
+        // Gmail direct-send (v4.9.71, optional): address prefilled,
+        // app password never shown back - empty field keeps the
+        // saved one, typing a new one replaces it.
+        EditText gmailInput = findViewById(R.id.gmailInput);
+        EditText gmailPassInput = findViewById(R.id.gmailPassInput);
+        gmailInput.setText(prefs.getString("gmail_address", ""));
+        if (!prefs.getString("gmail_app_password", "").isEmpty()) {
+            gmailPassInput.setHint("••••••••");
+        }
+        findViewById(R.id.saveGmailBtn).setOnClickListener(v -> {
+            String addr = gmailInput.getText().toString().trim();
+            String pass = gmailPassInput.getText().toString().trim();
+            android.content.SharedPreferences.Editor ed = prefs.edit()
+                    .putString("gmail_address", addr);
+            if (!pass.isEmpty()) ed.putString("gmail_app_password", pass);
+            if (addr.isEmpty()) ed.putString("gmail_app_password", "");
+            ed.apply();
+            gmailPassInput.setText("");
+            Toast.makeText(this, getString(R.string.toast_gmail_saved),
+                    Toast.LENGTH_SHORT).show();
+        });
         // "Speak replies aloud" (v4.9.15): this now controls ONLY the
         // spoken voice-command replies. Typed Chat replies are always
         // text-only and never speak. The choice is saved, so it stays

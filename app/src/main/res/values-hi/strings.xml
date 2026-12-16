@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.70</string>
+    <string name="footer">Black Mask AI  •  v4.9.71</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -342,4 +342,12 @@
     <string name="tools_ex_25">“स्क्रीन पर किसने क्या कहा?” — स्क्रीन पर जो है सिर्फ वहीं से जवाब देगा</string>
     <string name="tools_ex_26">“इसका जवाब दो” — चैट बॉक्स में जवाब लिख देगा, भेजेगा नहीं</string>
     <string name="tools_ex_27">“स्क्रीन से याद रखो” — स्क्रीन की ज़रूरी चीज़ मेमोरी में सेव करेगा</string>
+    <string name="tools_ex_28">“कौन सा गाना बज रहा है?” — सुनकर गाने का नाम बताएगा</string>
+    <string name="tools_ex_29">“Jio कंपनी को ईमेल भेजो, नेट काम नहीं कर रहा” — ईमेल खोजकर लिखेगा, तुम्हारी हाँ पर भेजेगा</string>
+    <string name="settings_gmail_title">GMAIL सीधा भेजना  •  वैकल्पिक</string>
+    <string name="settings_gmail_hint">Gmail पता और app password सेव करो तो कंपनी ईमेल सीधे जाएगा। नहीं तो Gmail खुलेगा ईमेल लिखा हुआ, बस Send दबाओ।</string>
+    <string name="gmail_input_hint">तुम्हारा Gmail पता</string>
+    <string name="gmail_pass_hint">Gmail app password</string>
+    <string name="save_gmail">Gmail सेव करो</string>
+    <string name="toast_gmail_saved">Gmail सेव हो गया</string>
 </resources>

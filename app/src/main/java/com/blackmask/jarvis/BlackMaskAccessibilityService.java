@@ -134,93 +134,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     clearPending();
                 }
             } else if (ACTION_LOCATION_ON.equals(pending) || ACTION_LOCATION_OFF.equals(pending)) {
-                // (v4.9.49) Location on/off WITH verification. v4.9.48
-                // found the page opens but the switch never flips: this
-                // phone's toggle is a custom view that ignores
-                // ACTION_CLICK, and the row tap did the same. Now a real
-                // finger tap (dispatchGesture) is used where the switch
-                // physically sits - at the row's right edge, or on the
-                // switch itself if its click was ignored. 2s after a tap
-                // the real Location state is checked: match -> go back;
-                // no match -> the settings page stays open and the Chat
-                // page says exactly what failed. If no toggle appears at
-                // all for 8s, Chat says so too.
-                boolean wantOn = ACTION_LOCATION_ON.equals(pending);
-                AccessibilityNodeInfo sw = findSwitchNear(root, "location", false);
-                if (sw != null) {
-                    final Rect swRect = new Rect();
-                    sw.getBoundsInScreen(swRect);
-                    final boolean clicked = sw.isCheckable() && sw.isChecked() != wantOn;
-                    if (clicked) sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    locSince = 0;
-                    clearPending();
-                    handler.postDelayed(() -> {
-                        if (isLocationOnNow() == wantOn) {
-                            clearLocPanelFlag();
-                            performGlobalAction(GLOBAL_ACTION_BACK);
-                        } else if (clicked && !locGestureTried) {
-                            // The switch node ignored the click - tap
-                            // where the switch physically is, then check
-                            // once more.
-                            locGestureTried = true;
-                            tapAt(swRect.centerX(), swRect.centerY());
-                            handler.postDelayed(() -> {
-                                if (isLocationOnNow() == wantOn) {
-                                    clearLocPanelFlag();
-                                    performGlobalAction(GLOBAL_ACTION_BACK);
-                                } else {
-                                    clearLocPanelFlag();
-                                    logToChat("BLACK MASK", wantOn
-                                            ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
-                                            : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
-                                }
-                            }, 2000);
-                        } else {
-                            clearLocPanelFlag();
-                            logToChat("BLACK MASK", wantOn
-                                    ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
-                                    : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
-                        }
-                    }, 2000);
-                } else {
-                    if (!locRowTapped) {
-                        AccessibilityNodeInfo row = findClickableWithSubtreeText(root, "use location", 0f);
-                        if (row == null) row = findClickableWithSubtreeText(root, "location", 0f);
-                        if (row != null) {
-                            locRowTapped = true;
-                            Rect r = new Rect();
-                            row.getBoundsInScreen(r);
-                            float density = getResources().getDisplayMetrics().density;
-                            // The switch lives at the row's right edge.
-                            // One finger tap there - and only one: a row
-                            // click plus a gesture tap would toggle twice
-                            // and end up back off. On the main Settings
-                            // page this same tap opens the Location page.
-                            tapAt(r.right - 48 * density, r.centerY());
-                            handler.postDelayed(() -> {
-                                if (isLocationOnNow() == wantOn) {
-                                    clearPending();
-                                    clearLocPanelFlag();
-                                    performGlobalAction(GLOBAL_ACTION_BACK);
-                                }
-                                // Otherwise leave the job pending: the tap
-                                // may have opened the Location page, where
-                                // the toggle is found by the next event.
-                            }, 2000);
-                        }
-                    }
-                    if (locSince == 0) locSince = SystemClock.uptimeMillis();
-                    else if (!locLogged && SystemClock.uptimeMillis() - locSince > 8000) {
-                        locLogged = true;
-                        clearPending();
-                        clearLocPanelFlag();
-                        logToChat("BLACK MASK", locRowTapped
-                                ? (wantOn
-                                        ? "লোকেশন চালু হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।"
-                                        : "লোকেশন বন্ধ হলো না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।")
-                                : "লোকেশনের সুইচ খুঁজে পেলাম না — সুইচটা নিজে চেপে দাও, পেজটা খোলা আছে।");
-                    }
-                }
+                handleLocationJob(root, ACTION_LOCATION_ON.equals(pending));
             } else if (pending.startsWith(ACTION_SETTINGS_SWITCH + ":")) {
                 // (v4.9.50) Generic settings switch: hotspot / dark mode /
                 // battery saver / data saver. Payload: needle|on|kind.
@@ -744,8 +658,12 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         if (instance != null) {
             instance.ytStep = 0; instance.waStep = 0;
             instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false; instance.locGestureTried = false;
+            instance.locBusyUntil = 0; instance.locQsTried = false;
+            instance.locQsTapped = false; instance.locWasOff = false;
+            instance.locStarted = false; instance.locDone = false;
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
-            if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")) {
+            if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
+                    || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)) {
                 instance.scheduleStepTimer();
             }
         }
@@ -767,6 +685,13 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private boolean locLogged = false;
     private boolean locRowTapped = false;
     private boolean locGestureTried = false;
+    // v4.9.71 robust location auto-tap state.
+    private long locBusyUntil = 0;
+    private boolean locQsTried = false;
+    private boolean locQsTapped = false;
+    private boolean locWasOff = false;
+    private boolean locStarted = false;
+    private boolean locDone = false;
     // (v4.9.50) Same per-job state for a generic settings switch.
     private long ssSince = 0;
     private boolean ssLogged = false;
@@ -786,6 +711,11 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                             handleYtPlay(null, root, p.substring(ACTION_YT_PLAY.length() + 1));
                         } else if (p.startsWith(ACTION_WA_DRAFT + ":")) {
                             handleWaDraft(null, root, p.substring(ACTION_WA_DRAFT.length() + 1));
+                        } else if (ACTION_LOCATION_ON.equals(p) || ACTION_LOCATION_OFF.equals(p)) {
+                            // v4.9.71: poll too - a static Settings page
+                            // may fire no accessibility event, and the
+                            // old event-only job then never tapped.
+                            handleLocationJob(root, ACTION_LOCATION_ON.equals(p));
                         }
                     } catch (Exception ignored) {} finally { root.recycle(); }
                 }
@@ -837,6 +767,174 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     }
 
     /** The Location panel was handled - clear the flag the PIN gate watches. */
+
+    /** Location labels across phone languages / OEM skins (stock,
+     * ColorOS/Oppo, MIUI, OneUI, Vivo). The old job searched only
+     * the English word "location", so on a Bengali/Hindi phone the
+     * switch was never found and Arif had to tap it by hand. */
+    private static final String[] LOCATION_LABELS = {
+            "use location", "location", "লোকেশন", "অবস্থান",
+            "स्थान", "लोकेशन", "स्थिति", "gps"};
+
+    private AccessibilityNodeInfo findSwitchNearAny(AccessibilityNodeInfo root,
+                                                    String[] labels) {
+        for (String label : labels) {
+            AccessibilityNodeInfo sw = findSwitchNear(root, label, false);
+            if (sw != null) return sw;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findRowAny(AccessibilityNodeInfo root,
+                                             String[] labels) {
+        for (String label : labels) {
+            AccessibilityNodeInfo row =
+                    findClickableWithSubtreeText(root, label, 0f);
+            if (row != null) return row;
+        }
+        return null;
+    }
+
+    private void locSuccess(boolean wantOn) {
+        if (locDone) return;
+        locDone = true;
+        clearPending();
+        clearLocPanelFlag();
+        if (wantOn && locWasOff) {
+            logToChat("BLACK MASK", "লোকেশন নিজে অন করলাম।");
+        }
+        performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    private void locFail(boolean wantOn, boolean switchFound) {
+        if (locDone) return;
+        locDone = true;
+        clearPending();
+        clearLocPanelFlag();
+        logToChat("BLACK MASK", wantOn
+                ? (switchFound
+                    ? "লোকেশন অন করা গেল না — সুইচে চাপ পড়লো না। শেষ জানা লোকেশনই যাবে।"
+                    : "লোকেশন অন করা গেল না — সুইচ খুঁজে পেলাম না। শেষ জানা লোকেশনই যাবে।")
+                : "লোকেশন বন্ধ করা গেল না — সুইচটা নিজে চেপে দাও।");
+        // Never strand the user in Settings / the QS panel.
+        performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    /**
+     * Robust unattended Location toggle (v4.9.71), for SOS /
+     * anti-theft where Arif cannot tap by hand. Sequence: Settings
+     * switch (click, then real gesture tap on the switch, verify
+     * the real provider state after each) -> row right-edge tap
+     * (custom OEM switches) -> quick-settings Location tile as the
+     * alternate route -> BACK. Driven by accessibility events AND
+     * a 700ms poll, because a static Settings page may fire no
+     * event. Bounded: ~8s per route, then an honest Chat line.
+     */
+    private void handleLocationJob(AccessibilityNodeInfo root, boolean wantOn) {
+        long now = SystemClock.uptimeMillis();
+        if (!locStarted) {
+            locStarted = true;
+            locWasOff = !isLocationOnNow();
+            locSince = now;
+        }
+        if (isLocationOnNow() == wantOn && locBusyUntil == 0) {
+            // Already in the wanted state (or a tap just landed).
+            if (locRowTapped || locGestureTried || locQsTapped) locSuccess(wantOn);
+            else { clearPending(); clearLocPanelFlag();
+                   performGlobalAction(GLOBAL_ACTION_BACK); }
+            return;
+        }
+        if (now < locBusyUntil) return; // a tap is being verified
+
+        AccessibilityNodeInfo sw = findSwitchNearAny(root, LOCATION_LABELS);
+        if (sw != null && !locQsTried) {
+            final Rect swRect = new Rect();
+            sw.getBoundsInScreen(swRect);
+            final boolean clicked = sw.isCheckable() && sw.isChecked() != wantOn;
+            if (clicked) sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            locBusyUntil = now + 2200;
+            handler.postDelayed(() -> {
+                locBusyUntil = 0;
+                if (isLocationOnNow() == wantOn) { locSuccess(wantOn); return; }
+                if (!locGestureTried) {
+                    // Custom switch ignored ACTION_CLICK: real finger
+                    // tap where the switch physically sits.
+                    locGestureTried = true;
+                    tapAt(swRect.centerX(), swRect.centerY());
+                    locBusyUntil = SystemClock.uptimeMillis() + 2200;
+                    handler.postDelayed(() -> {
+                        locBusyUntil = 0;
+                        if (isLocationOnNow() == wantOn) locSuccess(wantOn);
+                        else startQsRoute(wantOn);
+                    }, 2000);
+                } else {
+                    startQsRoute(wantOn);
+                }
+            }, 2000);
+            return;
+        }
+
+        if (locQsTried && !locQsTapped) {
+            // Quick-settings panel: tap the Location tile itself.
+            AccessibilityNodeInfo tile = findRowAny(root, LOCATION_LABELS);
+            if (tile != null) {
+                locQsTapped = true;
+                Rect r = new Rect();
+                tile.getBoundsInScreen(r);
+                locBusyUntil = now + 2200;
+                tapAt(r.centerX(), r.centerY());
+                handler.postDelayed(() -> {
+                    locBusyUntil = 0;
+                    if (isLocationOnNow() == wantOn) locSuccess(wantOn);
+                    else locFail(wantOn, true);
+                }, 2000);
+                return;
+            }
+        }
+
+        if (!locRowTapped && !locQsTried) {
+            AccessibilityNodeInfo row = findRowAny(root, LOCATION_LABELS);
+            if (row != null) {
+                locRowTapped = true;
+                Rect r = new Rect();
+                row.getBoundsInScreen(r);
+                float density = getResources().getDisplayMetrics().density;
+                locBusyUntil = now + 2200;
+                // Switch at the row's right edge; on the main
+                // Settings page this same tap opens Location page,
+                // where the poll then finds the real switch.
+                tapAt(r.right - 48 * density, r.centerY());
+                handler.postDelayed(() -> {
+                    locBusyUntil = 0;
+                    if (isLocationOnNow() == wantOn) locSuccess(wantOn);
+                    // else: leave pending, poll keeps searching.
+                }, 2000);
+                return;
+            }
+        }
+
+        // Nothing found on this route for 8s: alternate route once,
+        // then honest failure. (locSince restarts per route.)
+        if (now - locSince > 8000 && !locLogged) {
+            if (!locQsTried) {
+                startQsRoute(wantOn);
+            } else {
+                locLogged = true;
+                locFail(wantOn, locQsTapped || locGestureTried);
+            }
+        }
+    }
+
+    /** Alternate route: quick-settings panel Location tile. */
+    private void startQsRoute(boolean wantOn) {
+        if (locQsTried) { locFail(wantOn, true); return; }
+        locQsTried = true;
+        locSince = SystemClock.uptimeMillis();
+        locBusyUntil = locSince + 1500;
+        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+        handler.postDelayed(() -> { locBusyUntil = 0; }, 1500);
+    }
+
     private void clearLocPanelFlag() {
         getSharedPreferences("jarvis", MODE_PRIVATE).edit().remove("loc_panel_open").apply();
     }

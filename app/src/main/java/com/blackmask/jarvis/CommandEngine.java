@@ -219,6 +219,8 @@ public class CommandEngine {
             {"what is on the screen", "screen", "what"},
             {"draft reply", "reply", "answer"},
             {"remember from screen", "remember", "screen"},
+            {"identify song", "song", "identify", "recognize"},
+            {"email company", "email", "company"},
 
 
             {"what is the time", "time"},
@@ -841,6 +843,15 @@ public class CommandEngine {
         // handler, which would otherwise save it as a note.
         if (handleAliasTeach(ctx, text, lang, reply)) return true;
 
+        // Company email multi-turn (v4.9.71): answers to "কোন
+        // কোম্পানি, কী সমস্যা?" / address yes-no / "পাঠাও" must be
+        // consumed before any other branch sees a bare "হ্যাঁ".
+        if (CompanyEmail.handlePending(ctx, text, reply)) return true;
+
+        // Song lyrics line (v4.9.71, no-key route): the utterance
+        // after "গানটার এক লাইন বলো" is the lyric line.
+        if (SongRecognizer.handlePendingLyrics(ctx, text, reply)) return true;
+
         if (handlePendingContact(ctx, text, t, lang, reply)) return true;
 
         // Number-dictation calling (v4.9.70): "কল করো নয় আট সাত ..."
@@ -895,8 +906,9 @@ public class CommandEngine {
         // instead of stopping it. Any stop word, in any path
         // (voice, typed, Live run_command), while speech/reading
         // is active stops everything immediately.
-        if (isStopWord(text) && speechOrReadingActive()) {
+        if (isStopWord(text) && (speechOrReadingActive() || SongRecognizer.isActive())) {
             screenReadGeneration++;
+            SongRecognizer.cancel();
             boolean wasLive = liveReadingActive;
             screenReadingActive = false;
             liveReadingActive = false;
@@ -939,6 +951,20 @@ public class CommandEngine {
         if (readScreen) {
             readScreenAloud(ctx, lang, reply, verbatim,
                     detectStyle(text, lang), scope);
+            return true;
+        }
+        // Song recognition (v4.9.71): "কোন গান বাজছে?" listens and
+        // identifies. Before multi-step / play so "গান" words are
+        // never turned into playing a song.
+        if (SongRecognizer.isSongAsk(text, rawLow)) {
+            SongRecognizer.start(ctx, detectStyle(text, lang), reply);
+            return true;
+        }
+        // Company email (v4.9.71): "Jio কোম্পানিকে ইমেইল পাঠাও,
+        // আমার নেট কাজ করছে না" - finds the official email,
+        // confirms with Arif, drafts, sends only on his "পাঠাও".
+        if (CompanyEmail.isEmailAsk(text, rawLow)) {
+            CompanyEmail.start(ctx, text, detectStyle(text, lang), reply);
             return true;
         }
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
@@ -1211,7 +1237,9 @@ public class CommandEngine {
                 return true;
             }
             reply.say(loc(lang, "Finding your location...", "তোমার লোকেশন খুঁজছি...", "तुम्हारी लोकेशन खोज रहा हूँ..."));
-            new Thread(() -> {
+            // v4.9.71: Location off -> auto-tap turns it on first
+            // (unattended), then the lookup below runs.
+            withFreshLocation(ctx, 10000, outcome -> new Thread(() -> {
                 try {
                     LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
                     android.location.Location found = null;
@@ -1220,9 +1248,13 @@ public class CommandEngine {
                         if (found == null) found = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
                     }
                     if (found == null) {
-                        reply.say(loc(lang, "No location yet. Turn on GPS and open Maps once, then ask again.",
-                                "এখনও লোকেশন পেলাম না। GPS চালু করে একবার Maps খুলে আবার বলো।",
-                                "अभी लोकेशन नहीं मिली। GPS चालू करके एक बार Maps खोलकर फिर से बोलो।"));
+                        reply.say(LOC_NO_AUTOTAP.equals(outcome)
+                                ? loc(lang, "Location is off and auto-tap is off. Turn on auto-tap in Settings, Accessibility, then ask again.",
+                                        "লোকেশন বন্ধ, অটো-ট্যাপও বন্ধ। Settings → Accessibility থেকে অটো-ট্যাপ চালু করে আবার বলো।",
+                                        "लोकेशन बंद है और ऑटो-टैप भी बंद है। Settings → Accessibility से ऑटो-टैप चालू करके फिर बोलो।")
+                                : loc(lang, "Location could not be turned on, and no saved place was found. Turn Location on once by hand, then ask again.",
+                                        "লোকেশন অন করা গেল না, সেভ করা জায়গাও পেলাম না। একবার হাত দিয়ে লোকেশন অন করে আবার বলো।",
+                                        "लोकेशन चालू नहीं हो पाया और सेव की हुई जगह भी नहीं मिली। एक बार हाथ से लोकेशन चालू करके फिर बोलो।"));
                         return;
                     }
                     String url = "https://nominatim.openstreetmap.org/reverse?format=json&lat=" + found.getLatitude() + "&lon=" + found.getLongitude();
@@ -1239,7 +1271,7 @@ public class CommandEngine {
                 } catch (Exception e) {
                     reply.say("Could not find your location.");
                 }
-            }).start();
+            }).start());
             return true;
         }
 
@@ -3393,7 +3425,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3495,7 +3527,8 @@ public class CommandEngine {
         for (String v : new String[]{"open ", "play ", "search ", "call ", "whatsapp ", "sms ",
                 "weather", "time", "date", "news", "translate ", "calculate ", "set alarm",
                 "set timer", "turn flashlight", "turn wifi", "sos", "remind me", "remember ",
-                "meaning of ", "cricket", "what do you remember", "forget "}) {
+                "meaning of ", "cricket", "what do you remember", "forget ",
+                "identify song", "email company"}) {
             if (low.startsWith(v)) return first.length() > 200 ? null : first;
         }
         return null;
@@ -3681,7 +3714,9 @@ public class CommandEngine {
                             .putString("saved_loc_lat", String.valueOf(found.getLatitude()))
                             .putString("saved_loc_lng", String.valueOf(found.getLongitude()))
                             .putLong("saved_loc_time", System.currentTimeMillis()).apply();
-                    return "https://maps.google.com/?q=" + found.getLatitude() + "," + found.getLongitude();
+                    boolean live = System.currentTimeMillis() - found.getTime() < 180000;
+                    return "https://maps.google.com/?q=" + found.getLatitude() + "," + found.getLongitude()
+                            + (live ? " (live location)" : " (last known location)");
                 }
             }
             // No fresh fix (location off, or no fix yet): last saved place.
@@ -3748,61 +3783,102 @@ public class CommandEngine {
         }
     }
 
-    /** v4.9.10: get a fresh location before an SOS / LOC / anti-theft SMS.
-     * If Location is already on, onReady runs at once. If it is off and
-     * auto-tap is on, Location is turned on first and we wait up to
-     * timeoutMs for a fresh fix. onReady ALWAYS runs (fix or timeout), so
-     * the SMS is never stuck - on timeout the saved place / cell tower is
-     * used instead. Skipped when the phone is locked (no panel can be
-     * tapped there) or auto-tap is off. Returns true when the SMS will go
-     * out later (location was off). */
+    /** Outcome of the location auto-on attempt (v4.9.71), so SOS /
+     * anti-theft SMS and Chat can say exactly what happened. */
+    public interface LocationCallback { void onReady(String outcome); }
+    public static final String LOC_ALREADY_ON = "already_on";
+    public static final String LOC_TURNED_ON = "turned_on";
+    public static final String LOC_LOCKED = "locked";
+    public static final String LOC_NO_AUTOTAP = "no_autotap";
+    public static final String LOC_FAILED = "failed";
+
     public static boolean withFreshLocation(Context ctx, long timeoutMs, Runnable onReady) {
+        return withFreshLocation(ctx, timeoutMs, outcome -> onReady.run());
+    }
+
+    /** Get a fresh location before an SOS / LOC / anti-theft SMS.
+     * Location off + auto-tap on: the accessibility job taps the
+     * switch unattended (Settings switch, then QS tile route) and
+     * we POLL the real provider state for up to 14s - the old code
+     * slept a fixed 3s, found the provider still off while the tap
+     * was landing, and sent the SMS with the stale place anyway.
+     * Once on, wait up to timeoutMs for a fix. onReady ALWAYS runs
+     * (bounded), so the SMS never hangs: locked phone / no
+     * auto-tap / tap failure fall back at once to last-known, then
+     * cell identity, and the outcome says which happened. */
+    public static boolean withFreshLocation(Context ctx, long timeoutMs,
+                                            LocationCallback cb) {
         try {
-            if (isLocationOn(ctx)) { onReady.run(); return false; }
+            if (isLocationOn(ctx)) { cb.onReady(LOC_ALREADY_ON); return false; }
             KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) { onReady.run(); return false; }
-            if (!BlackMaskAccessibilityService.isEnabled(ctx)) { onReady.run(); return false; }
+            if (km != null && km.isKeyguardLocked()) { cb.onReady(LOC_LOCKED); return false; }
+            if (!BlackMaskAccessibilityService.isEnabled(ctx)) {
+                cb.onReady(LOC_NO_AUTOTAP); return false;
+            }
             ensureLocationOn(ctx);
             new Thread(() -> {
+                String outcome = LOC_FAILED;
                 try {
-                    // Let the panel tap land first.
-                    Thread.sleep(3000);
-                    final CountDownLatch latch = new CountDownLatch(1);
-                    LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
-                    LocationListener listener = new LocationListener() {
-                        @Override public void onLocationChanged(Location l) {
-                            if (l != null) saveLocation(ctx, l);
-                            latch.countDown();
-                        }
-                        @Override public void onStatusChanged(String p, int s, Bundle e) {}
-                        @Override public void onProviderEnabled(String p) {}
-                        @Override public void onProviderDisabled(String p) {}
-                    };
-                    boolean requested = false;
-                    try {
-                        if (lm != null) {
-                            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                                lm.requestSingleUpdate(LocationManager.GPS_PROVIDER, listener, Looper.getMainLooper());
-                                requested = true;
+                    long deadline = System.currentTimeMillis() + 14000;
+                    while (System.currentTimeMillis() < deadline) {
+                        if (isLocationOn(ctx)) { outcome = LOC_TURNED_ON; break; }
+                        Thread.sleep(500);
+                    }
+                    if (LOC_TURNED_ON.equals(outcome)) {
+                        final CountDownLatch latch = new CountDownLatch(1);
+                        LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+                        LocationListener listener = new LocationListener() {
+                            @Override public void onLocationChanged(Location l) {
+                                if (l != null) saveLocation(ctx, l);
+                                latch.countDown();
                             }
-                            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                                lm.requestSingleUpdate(LocationManager.NETWORK_PROVIDER, listener, Looper.getMainLooper());
-                                requested = true;
+                            @Override public void onStatusChanged(String p, int s, Bundle e) {}
+                            @Override public void onProviderEnabled(String p) {}
+                            @Override public void onProviderDisabled(String p) {}
+                        };
+                        try {
+                            boolean requested = false;
+                            if (lm != null) {
+                                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                                    lm.requestSingleUpdate(LocationManager.GPS_PROVIDER, listener, Looper.getMainLooper());
+                                    requested = true;
+                                }
+                                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                                    lm.requestSingleUpdate(LocationManager.NETWORK_PROVIDER, listener, Looper.getMainLooper());
+                                    requested = true;
+                                }
                             }
+                            if (requested) latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+                        } catch (Exception ignored) {
+                        } finally {
+                            try { if (lm != null) lm.removeUpdates(listener); } catch (Exception ignored) {}
                         }
-                        if (requested) latch.await(timeoutMs, TimeUnit.MILLISECONDS);
-                    } catch (Exception ignored) {
-                    } finally {
-                        try { if (lm != null) lm.removeUpdates(listener); } catch (Exception ignored) {}
                     }
                 } catch (Exception ignored) {}
-                try { onReady.run(); } catch (Exception ignored) {}
+                try { cb.onReady(outcome); } catch (Exception ignored) {}
             }).start();
             return true;
         } catch (Exception e) {
-            try { onReady.run(); } catch (Exception ignored) {}
+            try { cb.onReady(LOC_FAILED); } catch (Exception ignored) {}
             return false;
         }
+    }
+
+    /** SMS note when location could not be turned on (v4.9.71). */
+    public static String locationOutcomeNote(String outcome) {
+        if (LOC_LOCKED.equals(outcome)) {
+            return "\n(Location could not be turned on - phone locked. "
+                    + "Above is the last known / cell location.)";
+        }
+        if (LOC_NO_AUTOTAP.equals(outcome)) {
+            return "\n(Location could not be turned on - auto-tap off. "
+                    + "Above is the last known / cell location.)";
+        }
+        if (LOC_FAILED.equals(outcome)) {
+            return "\n(Location could not be turned on - switch tap failed. "
+                    + "Above is the last known / cell location.)";
+        }
+        return "";
     }
 
     /** Save a fix as the last-known place (same prefs the 15-min recorder uses). */
@@ -3822,8 +3898,8 @@ public class CommandEngine {
      * Returns true when the SMS will go out later (location was off) - the
      * caller should tell the user to wait; false means it was sent at once. */
     public static boolean sendSosAuto(Context ctx, SosCallback cb) {
-        return withFreshLocation(ctx, 15000, () -> {
-            int sent = sendSos(ctx);
+        return withFreshLocation(ctx, 15000, outcome -> {
+            int sent = sendSos(ctx, outcome);
             if (cb != null) cb.onSent(sent);
         });
     }
@@ -3866,13 +3942,14 @@ public class CommandEngine {
             p.edit().putLong("antitheft_last_alert", now).apply();
             // Ring first - the deterrent must not wait for a GPS fix.
             startAntiTheftRing(ctx);
-            withFreshLocation(ctx, 15000, () -> {
+            withFreshLocation(ctx, 15000, outcome -> {
                 String loc = locationLink(ctx);
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
                 int bat = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
                 String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
                 String msg = "Black Mask AI Anti-theft: someone is trying to switch off your phone! / কেউ তোমার ফোন বন্ধ করার চেষ্টা করছে!"
                         + (loc.isEmpty() ? "" : "\nLocation: " + loc)
+                        + locationOutcomeNote(outcome)
                         + (bat >= 0 ? "\nBattery: " + bat + "%" : "")
                         + "\nTime: " + time + " — Black Mask AI";
                 sendSmsReported(ctx, num, msg, tag);
@@ -3907,7 +3984,9 @@ public class CommandEngine {
     /** Send the SOS SMS to the saved emergency contacts (up to 3).
      * The message carries the phone's location (Maps link), battery % and time.
      * Returns how many contacts it was sent to. */
-    public static int sendSos(Context ctx) {
+    public static int sendSos(Context ctx) { return sendSos(ctx, null); }
+
+    public static int sendSos(Context ctx, String locOutcome) {
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
         String[] nums = {p.getString("sos_num_1", ""), p.getString("sos_num_2", ""), p.getString("sos_num_3", "")};
         String loc = locationLink(ctx);
@@ -3916,6 +3995,7 @@ public class CommandEngine {
         String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
         String msg = "SOS! I need help! / আমার সাহায্য দরকার!"
                 + (loc.isEmpty() ? "" : "\nLocation: " + loc)
+                + (locOutcome == null ? "" : locationOutcomeNote(locOutcome))
                 + (bat >= 0 ? "\nBattery: " + bat + "%" : "")
                 + "\nTime: " + time + " — Black Mask AI";
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return -1;
@@ -5272,7 +5352,7 @@ public class CommandEngine {
         return fallbackLang;
     }
 
-    private static String stylePromptName(int style) {
+    static String stylePromptName(int style) {
         switch (style) {
             case 1: return "Bengali script (বাংলা), simple spoken Bengali";
             case 2: return "Hindi in Devanagari script, simple spoken Hindi";
@@ -5282,7 +5362,7 @@ public class CommandEngine {
         }
     }
 
-    private static String locStyle(int style, String en, String bn, String hi,
+    static String locStyle(int style, String en, String bn, String hi,
                                    String romanBn, String romanHi) {
         switch (style) {
             case 1: return bn;

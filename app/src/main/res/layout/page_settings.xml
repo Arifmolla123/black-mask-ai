@@ -80,6 +80,58 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="@string/settings_gmail_title"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:textColor="#A9B7C9"
+            android:letterSpacing="0.15"
+            android:paddingTop="16dp"
+            android:paddingBottom="6dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_gmail_hint"
+            android:textSize="11sp"
+            android:textColor="#C3CEDD"
+            android:paddingBottom="6dp" />
+
+        <EditText
+            android:id="@+id/gmailInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/gmail_input_hint"
+            android:inputType="textEmailAddress"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#A9B7C9"
+            android:background="@drawable/rounded_input"
+            android:padding="12dp" />
+
+        <EditText
+            android:id="@+id/gmailPassInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="@string/gmail_pass_hint"
+            android:inputType="textPassword"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#A9B7C9"
+            android:background="@drawable/rounded_input"
+            android:padding="12dp" />
+
+        <Button
+            android:id="@+id/saveGmailBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/btn_dark"
+            android:text="@string/save_gmail"
+            android:textColor="#FF2A3C"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:text="@string/settings_title"
             android:textSize="11sp"
             android:textStyle="bold"
