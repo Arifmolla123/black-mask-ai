@@ -35,6 +35,7 @@ import java.util.Locale;
 public class SongRecognizer {
 
     private static volatile boolean active = false;
+    private static volatile int lastPeak = 0;
     private static volatile int generation = 0;
 
     public static boolean isActive() { return active; }
@@ -61,19 +62,25 @@ public class SongRecognizer {
         // গান শোনাও" (play a song) - those have no question word.
         if (text.contains("গান") && (text.contains("কোন") || text.contains("চেন")
                 || text.contains("কী গান") || text.contains("কি গান")
-                || text.contains("গানটা কী") || text.contains("গানটা কি"))) {
+                || text.contains("গানটা কী") || text.contains("গানটা কি")
+                || text.contains("বাজছে") || text.contains("বাজতেছে")
+                || text.contains("নাম কী") || text.contains("নাম কি"))) {
             return true;
         }
         // Hindi: कौन सा गाना / गाना पहचानो
         if ((text.contains("गाना") || text.contains("गाने"))
                 && (text.contains("कौन") || text.contains("पहचान")
-                || text.contains("कौनसा") || text.contains("कौन सा"))) {
+                || text.contains("कौनसा") || text.contains("कौन सा")
+                || text.contains("बज रहा") || text.contains("नाम क्या"))) {
             return true;
         }
         // Roman: kaun sa gaana / kon gan / gan ta cheno
-        if ((l.contains("gaana") || l.contains("gana") || l.contains("gan"))
+        if ((l.contains("gaana") || l.contains("gana") || l.contains("gan")
+                || l.contains("song"))
                 && (l.contains("kaun") || l.contains("kon gan")
                 || l.contains("cheno") || l.contains("pehchano")
+                || l.contains("bajche") || l.contains("baj raha")
+                || l.contains("gan ta ki") || l.contains("song name")
                 || l.contains("identify") || l.contains("recognize"))) {
             return true;
         }
@@ -83,6 +90,12 @@ public class SongRecognizer {
     private static String loc(int style, String en, String bn, String hi,
                               String romanBn, String romanHi) {
         return CommandEngine.locStyle(style, en, bn, hi, romanBn, romanHi);
+    }
+
+    /** Chat diagnostic line: last song attempt stage/result, so a
+     * failure is visible instead of silent (v4.9.75). */
+    private static void diag(Context ctx, String msg) {
+        JarvisService.logLine(ctx, "BLACK MASK", "🎵 Song check: " + msg);
     }
 
     private static void deliver(Context ctx, String text) {
@@ -105,7 +118,31 @@ public class SongRecognizer {
                     "Main pehle se gaana sun raha hoon."));
             return;
         }
+        if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            diag(ctx, "mic permission off");
+            reply.say(loc(style,
+                    "Mic permission is off, so I cannot hear the song. Turn on microphone permission for Black Mask AI in phone Settings, Apps, then ask again.",
+                    "মাইকের অনুমতি বন্ধ আছে, তাই গান শুনতে পারছি না। ফোনের Settings → Apps → Black Mask AI → Permissions থেকে Microphone চালু করে আবার বলো।",
+                    "माइक की अनुमति बंद है, इसलिए गाना नहीं सुन सकता। फोन Settings → Apps → Black Mask AI → Permissions से Microphone चालू करके फिर बोलो।",
+                    "Mic er onumoti bondho ache, tai gan shunte parchi na. Phone er Settings, Apps, Black Mask AI, Permissions theke Microphone chalu kore abar bolo.",
+                    "Mic ki anumati band hai, isliye gaana nahi sun sakta. Phone Settings, Apps, Black Mask AI, Permissions se Microphone chalu karke phir bolo."));
+            return;
+        }
+        if (JarvisService.liveRunning) {
+            // Live Talk holds the mic (v4.9.75 audit: asking via Live
+            // recorded silence, so recognition always failed).
+            diag(ctx, "Live Talk holding mic");
+            reply.say(loc(style,
+                    "Live Talk is holding the mic, so I cannot hear the song. Turn Live Talk off, tap the orb and ask again while the song plays.",
+                    "Live Talk মাইক ধরে আছে, তাই গান শুনতে পারছি না। Live Talk বন্ধ করে অর্বে চাপ দিয়ে গান বাজা অবস্থায় আবার বলো।",
+                    "Live Talk माइक पकड़े है, इसलिए गाना नहीं सुन सकता। Live Talk बंद करके ऑर्ब दबाकर गाना बजते हुए फिर बोलो।",
+                    "Live Talk mic dhore ache, tai gan shunte parchi na. Live Talk bondho kore orb e chap diye gan baja obosthay abar bolo.",
+                    "Live Talk mic pakde hai, isliye gaana nahi sun sakta. Live Talk band karke orb dabakar gaana bajte hue phir bolo."));
+            return;
+        }
         if (!CommandEngine.isOnline(ctx)) {
+            diag(ctx, "no net");
             reply.say(loc(style,
                     "No net, so I cannot identify the song. Turn on the net and ask again.",
                     "নেট নেই, তাই গান চিনতে পারছি না। নেট চালু করে আবার বলো।",
@@ -115,6 +152,7 @@ public class SongRecognizer {
             return;
         }
         if (!CommandEngine.hasGeminiKey(ctx)) {
+            diag(ctx, "no Gemini key, lyrics route");
             // Lyrics route: remember we are waiting for one line.
             ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
                     .putLong("song_lyrics_time", System.currentTimeMillis())
@@ -149,6 +187,7 @@ public class SongRecognizer {
             if (gen != generation) return;
             if (wav == null) {
                 active = false;
+                diag(appCtx, "recording failed (mic busy/permission)");
                 deliver(appCtx, loc(style,
                         "I could not record the song. If Live Talk is on, turn it off "
                                 + "and ask again near the speaker.",
@@ -162,21 +201,51 @@ public class SongRecognizer {
                                 + "speaker ke paas jaakar phir bolo."));
                 return;
             }
-            String answer = askGeminiAudio(appCtx, wav, style);
+            if (lastPeak < 400) {
+                active = false;
+                diag(appCtx, "too quiet, peak=" + lastPeak);
+                deliver(appCtx, loc(style,
+                        "The song is too quiet, I could barely hear it. Play it louder or bring the phone near the speaker, then ask again.",
+                        "গানটা খুব আস্তে বাজছে, প্রায় শুনতেই পেলাম না। জোরে বাজাও বা ফোনটা স্পিকারের কাছে নিয়ে আবার বলো।",
+                        "गाना बहुत धीरे बज रहा है, मुश्किल से सुन पाया। ज़ोर से बजाओ या फोन स्पीकर के पास ले जाकर फिर बोलो।",
+                        "Ganta khub aste bajche, pray shuntei pelam na. Jore bajao ba phone ta speaker er kache niye abar bolo.",
+                        "Gaana bahut dheere baj raha hai, mushkil se sun paya. Zor se bajao ya phone speaker ke paas le jaakar phir bolo."));
+                return;
+            }
+            String[] res = askGeminiAudio(appCtx, wav, style);
             if (gen != generation) return;
             active = false;
+            String answer = res[0], err = res[1];
+            diag(appCtx, err.isEmpty() ? "identified" : "failed: " + err);
             if (answer == null || answer.trim().isEmpty()) {
-                deliver(appCtx, loc(style,
-                        "I could not reach the AI, so I could not identify the song. "
-                                + "Check the net and try again.",
-                        "AI-এর সাথে যোগাযোগ হলো না, তাই গানটা চিনতে পারলাম না। "
-                                + "নেট দেখে আবার চেষ্টা করো।",
-                        "AI से संपर्क नहीं हुआ, इसलिए गाना पहचान नहीं पाया। "
-                                + "नेट देखकर फिर कोशिश करो।",
-                        "AI er sathe jogajog holo na, tai ganta chinte parlam na. "
-                                + "Net dekhe abar chesta koro.",
-                        "AI se sampark nahi hua, isliye gaana pehchan nahi paya. "
-                                + "Net dekhkar phir koshish karo."));
+                if (err.startsWith("key")) {
+                    // Saved key rejected (wrong/expired/not an API key):
+                    // say so plainly and fall back to the lyrics route
+                    // instead of failing silently every time.
+                    appCtx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                            .putLong("song_lyrics_time", System.currentTimeMillis())
+                            .putInt("song_lyrics_style", style).apply();
+                    deliver(appCtx, loc(style,
+                            "The Gemini key saved in Settings is not working (Google rejected it). Make a new free key from GET FREE KEY and save it. For now, say one line of the song and I will try from the words.",
+                            "Settings-এ বসানো Gemini key টা কাজ করছে না (Google নিচ্ছে না)। GET FREE KEY থেকে নতুন ফ্রি key বানিয়ে বসাও। এখন গানটার এক লাইন বলো, কথা শুনে চেনার চেষ্টা করছি।",
+                            "Settings में डाली Gemini key काम नहीं कर रही (Google नहीं ले रहा)। GET FREE KEY से नई फ्री key बनाकर डालो। अभी गाने की एक लाइन बोलो, शब्दों से पहचानने की कोशिश करता हूँ।",
+                            "Settings e bosano Gemini key ta kaj korche na (Google niche na). GET FREE KEY theke notun free key baniye bosao. Ekhon gantar ek line bolo, kotha shune chenar chesta korchi.",
+                            "Settings mein dali Gemini key kaam nahi kar rahi (Google nahi le raha). GET FREE KEY se nayi free key banakar dalo. Abhi gaane ki ek line bolo, shabdon se pehchanne ki koshish karta hoon."));
+                } else if (err.startsWith("quota")) {
+                    deliver(appCtx, loc(style,
+                            "The free AI limit is finished for now. Try again after some time.",
+                            "ফ্রি AI-এর সীমা এখন শেষ। কিছুক্ষণ পরে আবার চেষ্টা করো।",
+                            "फ्री AI की सीमा अभी खत्म है। कुछ देर बाद फिर कोशिश करो।",
+                            "Free AI er seema ekhon shesh. Kichukkhon pore abar chesta koro.",
+                            "Free AI ki seema abhi khatm hai. Kuch der baad phir koshish karo."));
+                } else {
+                    deliver(appCtx, loc(style,
+                            "I could not reach the AI (" + err + "), so I could not identify the song. Check the net and try again.",
+                            "AI-এর সাথে যোগাযোগ হলো না (" + err + "), তাই গানটা চিনতে পারলাম না। নেট দেখে আবার চেষ্টা করো।",
+                            "AI से संपर्क नहीं हुआ (" + err + "), इसलिए गाना पहचान नहीं पाया। नेट देखकर फिर कोशिश करो।",
+                            "AI er sathe jogajog holo na (" + err + "), tai ganta chinte parlam na. Net dekhe abar chesta koro.",
+                            "AI se sampark nahi hua (" + err + "), isliye gaana pehchan nahi paya. Net dekhkar phir koshish karo."));
+                }
                 return;
             }
             deliver(appCtx, clean(answer));
@@ -262,6 +331,7 @@ public class SongRecognizer {
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                     Math.max(minBuf, rate));
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) return null;
+            lastPeak = 0;
             ByteArrayOutputStream pcm = new ByteArrayOutputStream();
             byte[] buf = new byte[3200];
             rec.startRecording();
@@ -269,7 +339,13 @@ public class SongRecognizer {
             while (System.currentTimeMillis() < end) {
                 if (gen != generation) return null; // stopped
                 int n = rec.read(buf, 0, buf.length);
-                if (n > 0) pcm.write(buf, 0, n);
+                if (n > 0) {
+                    pcm.write(buf, 0, n);
+                    for (int i = 0; i + 1 < n; i += 2) {
+                        int v = Math.abs((short) ((buf[i] & 0xFF) | (buf[i + 1] << 8)));
+                        if (v > lastPeak) lastPeak = v;
+                    }
+                }
                 else if (n < 0) break;
             }
             rec.stop();
@@ -317,10 +393,10 @@ public class SongRecognizer {
     }
 
     /** Send the clip to Gemini generateContent as inline_data. */
-    private static String askGeminiAudio(Context ctx, byte[] wav, int style) {
+    private static String[] askGeminiAudio(Context ctx, byte[] wav, int style) {
         String key = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
                 .getString("gemini_key", "");
-        if (key.isEmpty()) return null;
+        if (key.isEmpty()) return new String[]{null, "key empty"};
         String b64 = Base64.encodeToString(wav, Base64.NO_WRAP);
         String prompt = "This audio clip was recorded from a phone speaker/microphone "
                 + "while a song was playing. Identify the song. If you are reasonably "
@@ -329,7 +405,9 @@ public class SongRecognizer {
                 + "or are not sure, say plainly that you could not identify the song - "
                 + "never invent a title. If the clip has no music, say so. Reply ONLY in "
                 + CommandEngine.stylePromptName(style) + ", no markdown.";
-        for (String model : new String[]{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}) {
+        String lastErr = "net";
+        for (String model : new String[]{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
+                "gemini-2.5-flash-lite", "gemini-2.5-flash"}) {
             HttpURLConnection conn = null;
             try {
                 URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
@@ -355,7 +433,34 @@ public class SongRecognizer {
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(body.toString().getBytes("UTF-8"));
                 }
-                if (conn.getResponseCode() != 200) continue;
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    String em = "";
+                    try {
+                        java.io.InputStream es = conn.getErrorStream();
+                        if (es != null) {
+                            BufferedReader er = new BufferedReader(
+                                    new InputStreamReader(es, "UTF-8"));
+                            StringBuilder eb = new StringBuilder();
+                            String el;
+                            while ((el = er.readLine()) != null) eb.append(el);
+                            er.close();
+                            em = eb.toString();
+                        }
+                    } catch (Exception ignored) {}
+                    if (code == 400 || code == 401 || code == 403) {
+                        lastErr = "key rejected HTTP " + code;
+                        if (em.contains("API_KEY") || em.contains("api key")
+                                || code != 400) break;
+                    } else if (code == 429) {
+                        lastErr = "quota HTTP 429";
+                    } else if (code == 404) {
+                        lastErr = "model missing HTTP 404";
+                    } else {
+                        lastErr = "HTTP " + code;
+                    }
+                    continue;
+                }
                 BufferedReader br = new BufferedReader(
                         new InputStreamReader(conn.getInputStream(), "UTF-8"));
                 StringBuilder sb = new StringBuilder();
@@ -366,13 +471,13 @@ public class SongRecognizer {
                 String out = res.getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts")
                         .getJSONObject(0).getString("text").trim();
-                if (!out.isEmpty()) return out;
+                if (!out.isEmpty()) return new String[]{out, ""};
             } catch (Exception e) {
-                // Try the next model.
+                lastErr = "net: " + e.getClass().getSimpleName();
             } finally {
                 if (conn != null) conn.disconnect();
             }
         }
-        return null;
+        return new String[]{null, lastErr};
     }
 }

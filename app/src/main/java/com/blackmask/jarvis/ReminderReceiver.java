@@ -18,6 +18,36 @@ public class ReminderReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String text = intent.getStringExtra("text");
         if (text == null || text.isEmpty()) text = "Reminder!";
+        String kind = intent.getStringExtra("kind");
+        if ("wake".equals(kind) || "timer".equals(kind)) {
+            // Internal alarm/timer (v4.9.75): Black Mask AI's own
+            // siren, never the phone Clock app.
+            DangerAlarm.start(context);
+        }
+
+        // Speak it too (v4.9.75): the alarm wakes the app even if
+        // Live Talk / the app was closed, and Arif hears the event
+        // in the selected app language, not only a notification.
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) pm.newWakeLock(
+                    android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                    "blackmask:reminder").acquire(60_000L);
+        } catch (Exception ignored) {}
+        try {
+            String appLang = context.getSharedPreferences("jarvis",
+                    Context.MODE_PRIVATE).getString("app_lang", "en");
+            String spoken = "bn".equals(appLang)
+                    ? "মনে করিয়ে দিচ্ছি: " + text
+                    : "hi".equals(appLang)
+                    ? "याद दिला रहा हूँ: " + text
+                    : "Reminder: " + text;
+            java.util.ArrayList<String> chunks = new java.util.ArrayList<>();
+            chunks.add(spoken);
+            JarvisService.logLine(context, "BLACK MASK", spoken);
+            JarvisService.speakQueued(context, chunks);
+        } catch (Exception ignored) {}
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;

@@ -44,7 +44,6 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
-import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.telecom.TelecomManager;
 import android.util.Xml;
@@ -905,6 +904,12 @@ public class CommandEngine {
         // used to miss every branch (or land in a separate one-off note),
         // so nothing appeared on the Memories page. Handle save / list /
         // search / forget on the original wording before anything else.
+        // Date event with "মনে রাখো" (v4.9.75): "কাল সকাল ১০টায় বিয়ে
+        // বাড়ি যেতে হবে, মনে রাখো" must save AND set an auto-reminder,
+        // not land as a plain note in the memory handler below.
+        if (looksLikeDateEvent(text)
+                && smartMemoryCapture(ctx, text, lang, reply)) return true;
+
         if (handleMemoryCommand(ctx, text, lang, reply)) return true;
 
         // Screen reader (v4.9.64): "স্ক্রিনটা পড়ো" reads the current
@@ -1661,10 +1666,29 @@ public class CommandEngine {
             return true;
         }
 
-        // "stopwatch" - open the Clock app.
+        // "stopwatch" - internal (v4.9.75), no Clock app.
         if (t.contains("stopwatch")) {
-            if (openApp(ctx, "clock")) reply.say(loc(lang, "Opening the Clock app.", "ঘ\u09DCি অ্যাপ খুলছি।", "घ\u095Cी ऐप खोल रहा हूँ।"));
-            else reply.say("Could not open the Clock app.");
+            SharedPreferences cp = ctx.getSharedPreferences("context",
+                    Context.MODE_PRIVATE);
+            if (t.contains("stop") && cp.getLong("stopwatch_start", 0) > 0) {
+                long el = (System.currentTimeMillis()
+                        - cp.getLong("stopwatch_start", 0)) / 1000;
+                cp.edit().remove("stopwatch_start").apply();
+                reply.say(loc(lang,
+                        "Stopwatch stopped: " + (el / 60) + " minutes "
+                                + (el % 60) + " seconds.",
+                        "স্টপওয়াচ থামলো: " + (el / 60) + " মিনিট "
+                                + (el % 60) + " সেকেন্ড।",
+                        "स्टॉपवॉच रुका: " + (el / 60) + " मिनट "
+                                + (el % 60) + " सेकंड।"));
+            } else {
+                cp.edit().putLong("stopwatch_start",
+                        System.currentTimeMillis()).apply();
+                reply.say(loc(lang,
+                        "Stopwatch started in Black Mask AI. Say stopwatch stop to see the time.",
+                        "স্টপওয়াচ শুরু হলো Black Mask AI-এর ভিতরেই। সময় দেখতে বলো stopwatch stop।",
+                        "स्टॉपवॉच Black Mask AI के अंदर शुरू हो गया। समय देखने के लिए बोलो stopwatch stop।"));
+            }
             return true;
         }
 
@@ -1804,8 +1828,10 @@ public class CommandEngine {
             return true;
         }
 
-        // "set alarm 7 am" / "set alarm 7:30 pm" - goes into the system Clock app.
+        // "set alarm 7 am" / "সকাল ৬টায় অ্যালার্ম দাও" - Black Mask
+        // AI's OWN internal alarm (v4.9.75), never the Clock app.
         if (t.contains("alarm")) {
+            if (handleAlarmListCancel(ctx, text, t, lang, reply)) return true;
             Matcher m = Pattern.compile("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?").matcher(t);
             if (m.find()) {
                 int hour = Integer.parseInt(m.group(1));
@@ -1821,29 +1847,28 @@ public class CommandEngine {
                     return true;
                 }
                 final String hm = hour + ":" + String.format(Locale.ENGLISH, "%02d", min);
-                if (openAlarmIntent(ctx, hour, min)) {
-                    reply.say(loc(lang, "Alarm set for " + hm + ".", "অ্যালার্ম দেও\u09DFা হ\u09DFেছে " + hm + "।", "अलार्म " + hm + " पर सेट हो गया।"));
-                } else {
-                    reply.say(loc(lang, "Could not open the Clock app.", "ঘ\u09DCি অ্যাপ খুলতে পারলাম না।", "घ\u095Cी ऐप नहीं खोल पाया।"));
-                }
+                openAlarmIntent(ctx, hour, min);
+                reply.say(loc(lang,
+                        "Alarm set for " + hm + " in Black Mask AI. It will ring loudly here, no Clock app.",
+                        "অ্যালার্ম দেওয়া হয়েছে " + hm + " — Black Mask AI-এর ভিতরেই জোরে বাজবে, ঘড়ির অ্যাপে যাবে না।",
+                        "अलार्म " + hm + " पर सेट हो गया — Black Mask AI के अंदर ही ज़ोर से बजेगा, घड़ी ऐप में नहीं जाएगा।"));
             } else {
                 reply.say(loc(lang, "Tell me the time, like: set alarm 7 am.", "সম\u09DF বলো, যেমন: set alarm 7 am।", "समय बताओ, जैसे: set alarm 7 am।"));
             }
             return true;
         }
 
-        // "set timer 5 minutes" - also in the system Clock app.
+        // "set timer 5 minutes" - internal timer, no Clock app.
         if (t.contains("timer")) {
             Matcher m = Pattern.compile("(\\d+)\\s*(hour|minute|min|second|sec)").matcher(t);
             if (m.find()) {
                 int v = Integer.parseInt(m.group(1));
                 String unit = m.group(2);
                 int seconds = unit.startsWith("hour") ? v * 3600 : unit.startsWith("min") ? v * 60 : v;
-                if (openTimerIntent(ctx, seconds)) {
-                    reply.say(loc(lang, "Timer set for " + v + " " + unit + ".", "টাইমার দেও\u09DFা হ\u09DFেছে " + v + " " + unit + "।", "टाइमर " + v + " " + unit + " के लिए सेट हो गया।"));
-                } else {
-                    reply.say(loc(lang, "Could not open the Clock app.", "ঘ\u09DCি অ্যাপ খুলতে পারলাম না।", "घ\u095Cी ऐप नहीं खोल पाया।"));
-                }
+                openTimerIntent(ctx, seconds);
+                reply.say(loc(lang, "Timer set for " + v + " " + unit + " in Black Mask AI.",
+                        "টাইমার দেওয়া হয়েছে " + v + " " + unit + " — Black Mask AI-এর ভিতরেই বাজবে।",
+                        "टाइमर " + v + " " + unit + " के लिए सेट हो गया — Black Mask AI के अंदर ही बजेगा।"));
             } else {
                 reply.say(loc(lang, "Tell me the length, like: set timer 5 minutes.", "কতক্ষণ, বলো — যেমন: set timer 5 minutes।", "कितनी देर, बताओ — जैसे: set timer 5 minutes।"));
             }
@@ -2444,41 +2469,98 @@ public class CommandEngine {
         }
     }
 
-    /** Set an alarm in the system Clock app. Some Clock apps reject the
-     * "skip the editor" extra, so try with it, then without, then just
-     * open the Clock app. Returns true if the Clock opened. */
+    /** Internal alarm (v4.9.75, Arif: "আমার তো কোনো কোনো সময়
+     * এলার্ম অ্যাপ এ নিয়ে যাচ্ছে" - he does NOT want the phone Clock
+     * app). AlarmManager + ReminderReceiver + unified siren, all
+     * inside Black Mask AI. The Clock app opens only when he
+     * explicitly asks to open it ("ঘড়ির অ্যাপ খোলো"). */
     private static boolean openAlarmIntent(Context ctx, int hour, int min) {
-        Intent base = new Intent(AlarmClock.ACTION_SET_ALARM)
-                .putExtra(AlarmClock.EXTRA_HOUR, hour)
-                .putExtra(AlarmClock.EXTRA_MINUTES, min)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "Black Mask AI alarm")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            ctx.startActivity(new Intent(base).putExtra(AlarmClock.EXTRA_SKIP_UI, true));
-            return true;
-        } catch (Exception ignored) {}
-        try {
-            ctx.startActivity(base);
-            return true;
-        } catch (Exception ignored) {}
-        return openApp(ctx, "clock");
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, hour);
+        cal.set(java.util.Calendar.MINUTE, min);
+        cal.set(java.util.Calendar.SECOND, 0);
+        if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+        }
+        String label = "অ্যালার্ম " + hour + ":"
+                + String.format(Locale.ENGLISH, "%02d", min);
+        scheduleReminder(ctx, cal.getTimeInMillis(), label, "wake");
+        return true;
     }
 
-    /** Same fallback chain for a timer. */
+    /** Internal timer - same siren, no Clock app. */
     private static boolean openTimerIntent(Context ctx, int seconds) {
-        Intent base = new Intent(AlarmClock.ACTION_SET_TIMER)
-                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "Black Mask AI timer")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        long when = System.currentTimeMillis() + seconds * 1000L;
+        scheduleReminder(ctx, when, "টাইমার শেষ", "timer");
+        return true;
+    }
+
+    /** "আমার অ্যালার্ম কী আছে" / "অ্যালার্ম বাতিল করো" - list/cancel
+     * internal alarms+reminders from the recorded list. */
+    private static boolean handleAlarmListCancel(Context ctx, String text,
+                                                 String t, int lang,
+                                                 Reply reply) {
+        boolean cancel = t.contains("cancel") || text.contains("বাতিল")
+                || text.contains("रद्द") || t.contains("batil");
+        boolean list = t.contains("my alarm") || t.contains("what alarm")
+                || text.contains("কী আছে") || text.contains("কি আছে")
+                || text.contains("কী কী") || t.contains("list alarm");
+        if (!cancel && !list) return false;
+        SharedPreferences p = ctx.getSharedPreferences("plans",
+                Context.MODE_PRIVATE);
+        org.json.JSONArray arr;
         try {
-            ctx.startActivity(new Intent(base).putExtra(AlarmClock.EXTRA_SKIP_UI, true));
-            return true;
-        } catch (Exception ignored) {}
-        try {
-            ctx.startActivity(base);
-            return true;
-        } catch (Exception ignored) {}
-        return openApp(ctx, "clock");
+            arr = new org.json.JSONArray(p.getString("reminders", "[]"));
+        } catch (Exception e) {
+            arr = new org.json.JSONArray();
+        }
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        AlarmManager am = (AlarmManager) ctx.getSystemService(
+                Context.ALARM_SERVICE);
+        org.json.JSONArray keep = new org.json.JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            org.json.JSONObject r = arr.optJSONObject(i);
+            if (r == null) continue;
+            long when = r.optLong("when");
+            String what = r.optString("what");
+            if (when <= now && !r.optBoolean("daily")) continue;
+            if (cancel && am != null) {
+                Intent in = new Intent(ctx, ReminderReceiver.class);
+                PendingIntent pi = PendingIntent.getBroadcast(ctx,
+                        (what + when).hashCode(), in,
+                        PendingIntent.FLAG_UPDATE_CURRENT
+                                | PendingIntent.FLAG_IMMUTABLE);
+                am.cancel(pi);
+                n++;
+            } else {
+                keep.put(r);
+                n++;
+                if (sb.length() > 0) sb.append("; ");
+                sb.append(new SimpleDateFormat("dd MMM h:mm a",
+                        Locale.ENGLISH).format(new Date(when)))
+                        .append(" ").append(what);
+            }
+        }
+        if (cancel) {
+            p.edit().putString("reminders", keep.toString()).commit();
+            reply.say(loc(lang,
+                    n == 0 ? "No alarm to cancel."
+                            : "Alarm cancelled.",
+                    n == 0 ? "বাতিল করার মতো অ্যালার্ম নেই।"
+                            : "অ্যালার্ম বাতিল করা হলো।",
+                    n == 0 ? "रद्द करने जैसा अलार्म नहीं है।"
+                            : "अलार्म रद्द कर दिया।"));
+        } else {
+            reply.say(n == 0
+                    ? loc(lang, "No alarm is set. Say: set alarm 6 am.",
+                            "কোনো অ্যালার্ম দেওয়া নেই। বলো: সকাল ৬টায় অ্যালার্ম দাও।",
+                            "कोई अलार्म नहीं है। बोलो: सुबह 6 बजे अलार्म लगाओ।")
+                    : loc(lang, "Your alarms: ", "তোমার অ্যালার্ম: ",
+                            "तुम्हारे अलार्म: ") + sb + "।");
+        }
+        return true;
     }
 
     /** Bengali / Devanagari name -> Latin letters, so "রাহুল" finds "Rahul"
@@ -5721,6 +5803,23 @@ public class CommandEngine {
      * label replaces the old one and says so. Confirmation only
      * after commit + read-back (saveMemory).
      */
+    /** Date word + event word: route to smart capture (which sets
+     * the auto-reminder) before the plain memory-note handler. */
+    private static boolean looksLikeDateEvent(String text) {
+        if (text == null) return false;
+        String c = bnDigitsToEn(cleanMemoryText(text));
+        boolean date = c.contains("কাল") || c.contains("পরশু")
+                || c.contains("আজ") || c.contains("tomorrow")
+                || c.contains("today") || c.contains("कल") || c.contains("आज")
+                || c.matches(".*\\d{1,2}\\s*(তারিখে|তারিখ).*");
+        if (!date) return false;
+        String[] ev = {"ডাক্তার", "পরীক্ষা", "যাবো", "যেতে", "আসবে", "মিটিং",
+                "বিয়ে", "জন্মদিন", "কাজ", "স্কুল", "অফিস", "doctor",
+                "exam", "meeting", "যাওয়া", "দেখা", "মনে করিয়ে"};
+        for (String w : ev) if (c.contains(w)) return true;
+        return false;
+    }
+
     private static boolean smartMemoryCapture(Context ctx, String text,
                                               int lang, Reply reply) {
         if (text == null) return false;
@@ -5740,7 +5839,12 @@ public class CommandEngine {
         boolean remind = clean.contains("মনে করিয়ে দিও")
                 || clean.contains("মনে করিয়ে দেবে") || clean.contains("remind me");
         String work = clean.replace("মনে করিয়ে দিও", " ")
-                .replace("মনে করিয়ে দেবে", " ").replaceAll(" +", " ").trim();
+                .replace("মনে করিয়ে দেবে", " ")
+                .replace("মনে রেখে দাও", " ").replace("মনে রাখো", " ")
+                .replace("মনে রেখো", " ").replace("মনে রাখ", " ")
+                .replace("याद रखो", " ").replace("याद रखना", " ")
+                .replaceAll("(?i)\\b(please remember|remember that|remember)\\b", " ")
+                .replaceAll(" +", " ").trim();
 
         // Dated event: কাল/আগামীকাল/পরশু/আজ ... or N তারিখে ...
         java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -5782,33 +5886,68 @@ public class CommandEngine {
             }
         }
         if (event != null) {
+            // Spoken time (v4.9.75): "সকাল 10টায়" / "বিকেল 5টা" /
+            // "रात 8 बजे" / "10 am" - the reminder fires AT that time.
+            int evHour = 9, evMin = 0;
+            boolean hasTime = false;
+            java.util.regex.Matcher tm = java.util.regex.Pattern.compile(
+                    "(সকাল|বিকেল|বিকাল|রাত|দুপুর|ভোর|sokal|bikel|rat|dupur|सुबह|शाम|रात|दोपहर)?"
+                    + "\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(টায়|টাতে|টা|am|pm|বাজে|baje|बजे)")
+                    .matcher(event);
+            if (tm.find()) {
+                int h = Integer.parseInt(tm.group(2));
+                int mi = tm.group(3) != null ? Integer.parseInt(tm.group(3)) : 0;
+                String period = tm.group(1) != null ? tm.group(1) : "";
+                String suffix = tm.group(4) != null ? tm.group(4) : "";
+                if (h >= 1 && h <= 23 && mi <= 59) {
+                    if (period.equals("বিকেল") || period.equals("বিকাল")
+                            || period.equals("রাত") || period.equals("bikel")
+                            || period.equals("rat") || period.equals("शाम")
+                            || period.equals("रात") || suffix.equals("pm")) {
+                        if (h < 12) h += 12;
+                    } else if (period.equals("দুপুর") || period.equals("dupur")
+                            || period.equals("दोपहर")) {
+                        if (h < 12) h += 12;
+                    } else if (suffix.equals("am") && h == 12) {
+                        h = 0;
+                    }
+                    evHour = h; evMin = mi; hasTime = true;
+                    event = (event.substring(0, tm.start()) + " "
+                            + event.substring(tm.end()))
+                            .replaceAll(" +", " ").trim();
+                    if (event.length() < 3) event = "কাজ";
+                }
+            }
             dateLabel = new java.text.SimpleDateFormat("yyyy-MM-dd",
                     Locale.ENGLISH).format(cal.getTime());
             boolean existed = recallMemory(ctx, dateLabel) != null;
             if (saveMemory(ctx, dateLabel, event)) {
-                String msg = locStyle(style,
-                        (existed ? "Updated: " : "Remembered: ") + dateLabel + " " + event + ".",
-                        (existed ? "আগেরটা বদলে নতুনটা মনে রাখলাম: " : "মনে রাখলাম: ")
-                                + dateLabel + " " + event + "।",
-                        (existed ? "पुराना बदलकर नया याद रख लिया: " : "याद रख लिया: ")
-                                + dateLabel + " " + event + "।",
-                        (existed ? "Ager ta bodle notun ta mone rakhlam: " : "Mone rakhlam: ")
-                                + dateLabel + " " + event + ".",
-                        (existed ? "Purana badalkar naya yaad rakh liya: " : "Yaad rakh liya: ")
-                                + dateLabel + " " + event + ".");
-                if (remind) {
-                    java.util.Calendar when = (java.util.Calendar) cal.clone();
-                    when.set(java.util.Calendar.HOUR_OF_DAY, 9);
-                    when.set(java.util.Calendar.MINUTE, 0);
-                    when.set(java.util.Calendar.SECOND, 0);
-                    if (when.getTimeInMillis() <= System.currentTimeMillis()) {
-                        when.setTimeInMillis(System.currentTimeMillis() + 3600000L);
-                    }
-                    scheduleReminder(ctx, when.getTimeInMillis(), event);
-                    msg += locStyle(style, " I will remind you.",
-                            " মনে করিয়ে দেবো।", " याद दिला दूँगा।",
-                            " Mone koriye debo.", " Yaad dila dunga.");
+                // ALWAYS set the auto-reminder for a dated event
+                // (v4.9.75, Arif: "কাল সকাল 10টায় বিয়ে বাড়ি যেতে হবে
+                // মনে রাখো" - then AI off, how will it remind?). The
+                // alarm wakes the app at the time even if Live Talk /
+                // the app is closed - same mechanism as plans.
+                java.util.Calendar when = (java.util.Calendar) cal.clone();
+                when.set(java.util.Calendar.HOUR_OF_DAY, evHour);
+                when.set(java.util.Calendar.MINUTE, evMin);
+                when.set(java.util.Calendar.SECOND, 0);
+                if (when.getTimeInMillis() <= System.currentTimeMillis()) {
+                    when.setTimeInMillis(System.currentTimeMillis() + 3600000L);
                 }
+                scheduleReminder(ctx, when.getTimeInMillis(), event);
+                String whenStr = new java.text.SimpleDateFormat(
+                        "dd MMM h:mm a", Locale.ENGLISH).format(when.getTime());
+                String msg = locStyle(style,
+                        "Remembered: " + whenStr + " - " + event
+                                + ". I will remind you myself at that time, even if Live Talk or the app is off.",
+                        "মনে রাখলাম: " + whenStr + " — " + event
+                                + "। সময় হলে আমি নিজে মনে করিয়ে দেবো, AI বা Live Talk বন্ধ থাকলেও।",
+                        "याद रख लिया: " + whenStr + " — " + event
+                                + "। समय होने पर मैं खुद याद दिला दूँगा, AI या Live Talk बंद हो तब भी।",
+                        "Mone rakhlam: " + whenStr + " — " + event
+                                + ". Somoy hole ami nije mone koriye debo, AI ba Live Talk bondho thakleo.",
+                        "Yaad rakh liya: " + whenStr + " — " + event
+                                + ". Samay hone par main khud yaad dila dunga, AI ya Live Talk band ho tab bhi.");
                 reply.say(msg);
                 return true;
             }
@@ -5991,15 +6130,39 @@ public class CommandEngine {
     }
 
     private static void scheduleReminder(Context ctx, long when, String what) {
+        scheduleReminder(ctx, when, what, "reminder");
+    }
+
+    static void scheduleReminder(Context ctx, long when, String what, String kind) {
         BrainAdvance.noteReminder(ctx, when, what, false);
         try {
             Intent i = new Intent(ctx, ReminderReceiver.class);
             i.putExtra("text", what);
-            int id = (int) (System.currentTimeMillis() % 100000);
+            i.putExtra("kind", kind);
+            int id = (what + when).hashCode();
             PendingIntent pi = PendingIntent.getBroadcast(ctx, id, i,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+            if (am != null) {
+                // Exact when allowed (v4.9.75) so "কাল সকাল ১০টা"
+                // reminds at 10, not whenever Doze feels like it.
+                // Wake alarms use setAlarmClock: exact, no grant
+                // needed, and it does NOT open the Clock app.
+                if ("wake".equals(kind) || "timer".equals(kind)) {
+                    Intent show = new Intent(ctx, MainActivity.class);
+                    PendingIntent showPi = PendingIntent.getActivity(ctx, 0, show,
+                            PendingIntent.FLAG_UPDATE_CURRENT
+                                    | PendingIntent.FLAG_IMMUTABLE);
+                    am.setAlarmClock(
+                            new AlarmManager.AlarmClockInfo(when, showPi), pi);
+                } else if (android.os.Build.VERSION.SDK_INT < 31
+                        || am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(
+                            AlarmManager.RTC_WAKEUP, when, pi);
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+                }
+            }
         } catch (Exception ignored) {}
     }
 

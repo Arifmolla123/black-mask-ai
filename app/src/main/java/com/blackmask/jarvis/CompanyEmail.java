@@ -47,6 +47,11 @@ public class CompanyEmail {
         return CommandEngine.locStyle(style, en, bn, hi, romanBn, romanHi);
     }
 
+    /** Chat diagnostic line: last email attempt stage/result. */
+    private static void diag(Context ctx, String msg) {
+        JarvisService.logLine(ctx, "BLACK MASK", "✉️ Email check: " + msg);
+    }
+
     private static void deliver(Context ctx, String text) {
         JarvisService.logLine(ctx, "BLACK MASK", text);
         ArrayList<String> chunks = new ArrayList<>();
@@ -60,8 +65,13 @@ public class CompanyEmail {
         if (text == null) return false;
         String l = low == null ? text.toLowerCase(Locale.ENGLISH) : low;
         if (l.startsWith("email company")) return true;
+        // v4.9.75: Arif says "জিমেইল" (Gmail) - that spelling never
+        // matched "ইমেইল", so the whole feature silently did nothing.
         boolean mailWord = text.contains("ইমেইল") || text.contains("ই-মেইল")
-                || text.contains("ईमेल") || l.contains("email")
+                || text.contains("ইমেল") || text.contains("জিমেইল")
+                || text.contains("মেইল") || text.contains("ईमेल")
+                || text.contains("जीमेल") || text.contains("मेल")
+                || l.contains("email") || l.contains("gmail")
                 || l.contains("e-mail") || l.contains("mail bhejo")
                 || l.contains("mail pathao");
         if (!mailWord) return false;
@@ -88,7 +98,8 @@ public class CompanyEmail {
         String l = text.toLowerCase(Locale.ENGLISH).trim();
         return l.equals("না") || l.equals("no") || l.equals("বাদ দাও")
                 || l.equals("বাদ") || l.equals("cancel") || l.equals("nahi")
-                || l.equals("na") || text.trim().equals("नहीं")
+                || l.equals("na") || l.equals("থাক") || l.equals("thak")
+                || text.trim().equals("नहीं")
                 || CommandEngine.isStopWord(text);
     }
 
@@ -112,7 +123,9 @@ public class CompanyEmail {
      */
     public static void start(Context ctx, String text, int style,
                              CommandEngine.Reply reply) {
+        diag(ctx, "request heard");
         if (!CommandEngine.isOnline(ctx)) {
+            diag(ctx, "no net");
             reply.say(loc(style,
                     "No net, so I cannot find the company email. Turn on the net and ask again.",
                     "নেট নেই, তাই কোম্পানির ইমেইল খুঁজতে পারছি না। নেট চালু করে আবার বলো।",
@@ -164,6 +177,9 @@ public class CompanyEmail {
                     + "{\"company\":\"...\",\"problem\":\"...\",\"email\":\"...\"}";
             String raw = CommandEngine.aiChatReply(appCtx, prompt);
             JSONObject j = parseJson(raw);
+            if (j == null) j = fallbackExtract(raw, utterance);
+            diag(appCtx, j == null ? "AI no answer"
+                    : "AI answered, email=" + j.optString("email", "?"));
             if (j == null) {
                 deliver(appCtx, loc(style,
                         "I could not reach the AI, so I could not find the email. Try again.",
@@ -304,7 +320,22 @@ public class CompanyEmail {
         }
         JarvisService.logLine(ctx, "BLACK MASK",
                 "Email ready for " + company + " — " + subject);
-        openCompose(ctx, address, subject, body);
+        if (!openCompose(ctx, address, subject, body)) {
+            diag(ctx, "no mail app could open");
+            saveState(ctx, "await_send_confirm", style);
+            cp(ctx).edit().putString("email_company", company)
+                    .putString("email_address", address)
+                    .putString("email_subject", subject)
+                    .putString("email_body", body).apply();
+            reply.say(loc(style,
+                    "I could not open Gmail or any mail app on this phone. The email is written in Chat - copy it into Gmail yourself. Subject: " + subject,
+                    "এই ফোনে Gmail বা কোনো মেইল অ্যাপ খুলতে পারলাম না। ইমেইলটা চ্যাটে লেখা আছে — নিজে কপি করে Gmail-এ বসাও। বিষয়: " + subject,
+                    "इस फोन में Gmail या कोई मेल ऐप नहीं खोल पाया। ईमेल चैट में लिखा है — खुद कॉपी करके Gmail में डालो। विषय: " + subject,
+                    "Ei phone e Gmail ba kono mail app khulte parlam na. Email ta chat e lekha ache — nije copy kore Gmail e bosao. Subject: " + subject,
+                    "Is phone mein Gmail ya koi mail app nahi khol paya. Email chat mein likha hai — khud copy karke Gmail mein dalo. Subject: " + subject));
+            return;
+        }
+        diag(ctx, "compose opened for " + company);
         reply.say(loc(style,
                 "Gmail is open with the email to " + company + " ready. Check it and tap Send yourself - I never send it.",
                 "Gmail খুললাম, " + company + "-এর ইমেইল সব লেখা আছে। দেখে নিজে হাতে Send টিপো — আমি নিজে থেকে পাঠাই না।",
@@ -313,26 +344,66 @@ public class CompanyEmail {
                 "Gmail khol diya, " + company + " ka email sab likha hai. Dekhkar khud Send dabao — main khud nahi bhejta."));
     }
 
-    private static void openCompose(Context ctx, String address,
-                                    String subject, String body) {
-        try {
-            Intent i = new Intent(Intent.ACTION_SENDTO,
-                    Uri.parse("mailto:" + Uri.encode(address)));
-            i.putExtra(Intent.EXTRA_SUBJECT, subject);
-            i.putExtra(Intent.EXTRA_TEXT, body);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
-        } catch (Exception e) {
+    private static boolean openCompose(Context ctx, String address,
+                                       String subject, String body) {
+        // Gmail app first (he asked for Gmail), then any mailto app,
+        // then a chooser. Returns false only if nothing opened -
+        // the caller must not claim Gmail opened when it did not.
+        for (String pkg : new String[]{"com.google.android.gm", null}) {
             try {
-                Intent i = new Intent(Intent.ACTION_SEND);
-                i.setType("message/rfc822");
-                i.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
+                Intent i = new Intent(Intent.ACTION_SENDTO,
+                        Uri.parse("mailto:" + Uri.encode(address)));
+                if (pkg != null) i.setPackage(pkg);
                 i.putExtra(Intent.EXTRA_SUBJECT, subject);
                 i.putExtra(Intent.EXTRA_TEXT, body);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(Intent.createChooser(i, "Send email")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                ctx.startActivity(i);
+                return true;
             } catch (Exception ignored) {}
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("message/rfc822");
+            i.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
+            i.putExtra(Intent.EXTRA_SUBJECT, subject);
+            i.putExtra(Intent.EXTRA_TEXT, body);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(Intent.createChooser(i, "Send email")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Pollinations often answers in prose/markdown instead of JSON
+     * (v4.9.75): pull the email address out of the text and take
+     * company/problem from his own words. */
+    private static JSONObject fallbackExtract(String raw, String utterance) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        Matcher m = EMAIL_RE.matcher(raw);
+        String email = m.find() ? m.group() : "UNKNOWN";
+        String company = "";
+        Matcher cm = Pattern.compile("([A-Za-z][A-Za-z0-9& ]{1,30}?)\\s*(কোম্পানি|company|कंपनी)")
+                .matcher(utterance);
+        if (cm.find()) company = cm.group(1).trim();
+        if (company.isEmpty()) {
+            String[] known = {"Jio", "Airtel", "Vi", "Vodafone", "BSNL", "Amazon",
+                    "Flipkart", "Google", "YouTube", "WhatsApp", "Facebook",
+                    "Instagram", "Paytm", "PhonePe", "SBI", "HDFC", "ICICI"};
+            String low = utterance.toLowerCase(Locale.ENGLISH);
+            for (String k : known) {
+                if (low.contains(k.toLowerCase(Locale.ENGLISH))) { company = k; break; }
+            }
+        }
+        try {
+            JSONObject j = new JSONObject();
+            j.put("company", company.isEmpty() ? "MISSING" : company);
+            j.put("problem", utterance);
+            j.put("email", email);
+            return j;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -361,6 +432,14 @@ public class CompanyEmail {
             return false;
         }
         int style = p.getInt("email_style", 1);
+        // A fresh email request while an old one is pending starts
+        // over instead of being eaten as a yes/no answer.
+        if (isEmailAsk(text, text.toLowerCase(Locale.ENGLISH))
+                && !"await_details".equals(state)) {
+            clearState(ctx);
+            start(ctx, text, style, reply);
+            return true;
+        }
         switch (state) {
             case "await_details": {
                 if (isNo(text)) {
