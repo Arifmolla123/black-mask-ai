@@ -75,7 +75,7 @@ public class AntiTheftCheckActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(t("Anti-theft check", "অ্যান্টি-থেফট চেক", "एंटी-थेफ्ट जांच"));
         title.setTextSize(20);
-        title.setTextColor(Color.parseColor("#E8ECF1"));
+        title.setTextColor(Color.parseColor("#FFFFFF"));
         title.setPadding(0, 0, 0, 8);
         list.addView(title);
         TextView sub = new TextView(this);
@@ -83,7 +83,7 @@ public class AntiTheftCheckActivity extends Activity {
                 "নিচের সবগুলো চালু থাকতে হবে, নাহলে অ্যান্টি-থেফট চুপচাপ থাকবে।",
                 "नीचे दी गई सभी चीज़ें चालू होनी चाहिए, नहीं तो एंटी-थेफ्ट चुप रहेगा।"));
         sub.setTextSize(13);
-        sub.setTextColor(Color.parseColor("#9AA5B1"));
+        sub.setTextColor(Color.parseColor("#C3CEDD"));
         sub.setPadding(0, 0, 0, 24);
         list.addView(sub);
 
@@ -283,7 +283,7 @@ public class AntiTheftCheckActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(title);
         tv.setTextSize(15);
-        tv.setTextColor(Color.parseColor("#E8ECF1"));
+        tv.setTextColor(Color.parseColor("#FFFFFF"));
         row.addView(tv);
 
         TextView st = new TextView(this);
@@ -299,7 +299,7 @@ public class AntiTheftCheckActivity extends Activity {
             TextView h = new TextView(this);
             h.setText(hint);
             h.setTextSize(12);
-            h.setTextColor(Color.parseColor("#9AA5B1"));
+            h.setTextColor(Color.parseColor("#C3CEDD"));
             h.setPadding(0, 4, 0, 0);
             row.addView(h);
         }
@@ -325,7 +325,7 @@ public class AntiTheftCheckActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(title);
         tv.setTextSize(15);
-        tv.setTextColor(Color.parseColor("#E8ECF1"));
+        tv.setTextColor(Color.parseColor("#FFFFFF"));
         row.addView(tv);
 
         TextView st = new TextView(this);
@@ -340,7 +340,7 @@ public class AntiTheftCheckActivity extends Activity {
             TextView h = new TextView(this);
             h.setText(hint);
             h.setTextSize(12);
-            h.setTextColor(Color.parseColor("#9AA5B1"));
+            h.setTextColor(Color.parseColor("#C3CEDD"));
             h.setPadding(0, 4, 0, 0);
             row.addView(h);
         }

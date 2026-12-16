@@ -103,6 +103,45 @@ public class JarvisService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** Append chunks AFTER whatever is already queued (v4.9.67
+     * auto-scroll verbatim: read a screen, scroll, read more).
+     * last=true marks the final chunk so the reading flags clear
+     * when it finishes. Never flushes the earlier chunks. */
+    public static void speakQueuedAppend(Context ctx,
+                                         java.util.ArrayList<String> chunks,
+                                         boolean last) {
+        try {
+            Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_SPEAK_QUEUE);
+            i.putStringArrayListExtra("chunks", chunks);
+            i.putExtra("append", true);
+            i.putExtra("last", last);
+            ctx.startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    /** Write a line to the Chat page from anywhere (persist +
+     * broadcast, same as sendLog) - for async answers whose Reply
+     * callback may already be gone (v4.9.67 screen Q&A / draft /
+     * save-from-screen confirmations). */
+    public static void logLine(Context ctx, String who, String text) {
+        try {
+            synchronized (LOG_LOCK) {
+                android.content.SharedPreferences p =
+                        ctx.getSharedPreferences("jarvis", MODE_PRIVATE);
+                String h = p.getString("chat_history", "");
+                String n = h + "\n" + who + ": " + text + "\n";
+                if (n.length() > 40000) n = n.substring(n.length() - 40000);
+                p.edit().putString("chat_history", n).apply();
+            }
+        } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(BROADCAST_LOG);
+            i.putExtra("who", who);
+            i.putExtra("text", text);
+            ctx.sendBroadcast(i);
+        } catch (Exception ignored) {}
+    }
+
     /** Stop speaking right now ("থামো" / "stop"). */
     public static void stopSpeaking(Context ctx) {
         try {
@@ -429,13 +468,33 @@ public class JarvisService extends Service {
                         intent.getStringArrayListExtra("chunks");
                 if (chunks != null && !chunks.isEmpty()) {
                     speechActive = true;
-                    final int gen = ++speakQueueGeneration;
-                    if (pendingSpeakQueue != null) handler.removeCallbacks(pendingSpeakQueue);
-                    pendingSpeakQueue = () -> {
-                        pendingSpeakQueue = null;
-                        if (gen == speakQueueGeneration) speakQueue(chunks);
-                    };
-                    handler.postDelayed(pendingSpeakQueue, 1100);
+                    boolean append = intent.getBooleanExtra("append", false);
+                    boolean last = intent.getBooleanExtra("last", !append);
+                    if (append) {
+                        // (v4.9.67) Append after the current queue -
+                        // auto-scroll reading queues the next screen
+                        // while the previous one is still speaking.
+                        // Same generation, and chain onto a still-
+                        // pending queue instead of dropping it.
+                        final int gen = speakQueueGeneration;
+                        final Runnable prev = pendingSpeakQueue;
+                        if (prev != null) handler.removeCallbacks(prev);
+                        pendingSpeakQueue = () -> {
+                            pendingSpeakQueue = null;
+                            if (gen != speakQueueGeneration) return;
+                            if (prev != null) prev.run();
+                            speakQueue(chunks, true, last);
+                        };
+                        handler.postDelayed(pendingSpeakQueue, 300);
+                    } else {
+                        final int gen = ++speakQueueGeneration;
+                        if (pendingSpeakQueue != null) handler.removeCallbacks(pendingSpeakQueue);
+                        pendingSpeakQueue = () -> {
+                            pendingSpeakQueue = null;
+                            if (gen == speakQueueGeneration) speakQueue(chunks, false, true);
+                        };
+                        handler.postDelayed(pendingSpeakQueue, 1100);
+                    }
                 }
             } else if (ACTION_STOP_SPEAK.equals(a)) {
                 stopSpeechNow();
@@ -1131,8 +1190,13 @@ public class JarvisService extends Service {
     }
 
     /** Screen reader speech (v4.9.64): chunks queued in order, each
-     * in its own script's voice. First chunk flushes, rest queue. */
-    private void speakQueue(java.util.ArrayList<String> chunks) {
+     * in its own script's voice. First chunk flushes, rest queue.
+     * Append mode (v4.9.67 auto-scroll) queues after the current
+     * speech instead of flushing it; only the final chunk of the
+     * whole reading carries the "screen_last" id that clears the
+     * reading flags. */
+    private void speakQueue(java.util.ArrayList<String> chunks,
+                            boolean append, boolean last) {
         if (tts == null) {
             CommandEngine.screenReadingActive = false;
             speechActive = false;
@@ -1145,8 +1209,9 @@ public class JarvisService extends Service {
             Locale loc = ttsLocaleFor(text);
             tts.setLanguage(loc);
             applyBestVoice(loc);
-            String id = (i == chunks.size() - 1) ? "screen_last" : "screen_" + i;
-            tts.speak(text, i == 0 ? TextToSpeech.QUEUE_FLUSH
+            String id = (last && i == chunks.size() - 1) ? "screen_last"
+                    : "screen_" + System.nanoTime();
+            tts.speak(text, (i == 0 && !append) ? TextToSpeech.QUEUE_FLUSH
                     : TextToSpeech.QUEUE_ADD, null, id);
         }
     }

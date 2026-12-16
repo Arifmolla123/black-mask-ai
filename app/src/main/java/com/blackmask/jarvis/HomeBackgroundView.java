@@ -19,7 +19,7 @@ import android.view.View;
 import java.util.Random;
 
 /**
- * Animated app background (v4.9.58): an "other world" sky behind every
+ * Animated app background (v4.9.58, sunlight-brightened v4.9.67): an "other world" sky behind every
  * page - a brighter red nebula space (layered red / magenta / purple /
  * blue nebula clouds drifting slowly, twinkling stars, cross-sparkle
  * stars, an occasional shooting star) under a thunderstorm sky (dark
@@ -102,13 +102,13 @@ public class HomeBackgroundView extends View {
         paint.setStyle(Paint.Style.FILL);
         linePaint.setStyle(Paint.Style.STROKE);
         linePaint.setStrokeCap(Paint.Cap.ROUND);
-        nebulaRed = makeGlowBitmap(0xFFFF2A3C);
-        nebulaMagenta = makeGlowBitmap(0xFFFF2A7A);
-        nebulaPurple = makeGlowBitmap(0xFF7B2FFF);
-        nebulaBlue = makeGlowBitmap(0xFF2A4DFF);
+        nebulaRed = makeGlowBitmap(0xFFFF3348);
+        nebulaMagenta = makeGlowBitmap(0xFFFF3385);
+        nebulaPurple = makeGlowBitmap(0xFF8B3DFF);
+        nebulaBlue = makeGlowBitmap(0xFF3D66FF);
         flashGlow = makeGlowBitmap(0xFFD9C8FF);
-        cloudDark = makeCloudBitmap(0xFF161E38);
-        cloudLight = makeCloudBitmap(0xFF232F52);
+        cloudDark = makeCloudBitmap(0xFF1E2A4D);
+        cloudLight = makeCloudBitmap(0xFF2E3E6B);
         cloudFlash = makeCloudBitmap(0xFFB9A8E8);
     }
 
@@ -152,10 +152,10 @@ public class HomeBackgroundView extends View {
         if (w <= 0 || h <= 0) return;
         // Brighter deep-space base: navy -> purple -> deep red.
         bgGradient = new LinearGradient(0, 0, 0, h,
-                new int[]{0xFF0D0B2A, 0xFF1B0C33, 0xFF2E0714},
+                new int[]{0xFF1A1448, 0xFF33124D, 0xFF52101F},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
         vignette = new RadialGradient(w / 2f, h * 0.42f, Math.max(w, h) * 0.78f,
-                new int[]{0x00000000, 0x66000000}, new float[]{0.55f, 1f},
+                new int[]{0x00000000, 0x40000000}, new float[]{0.55f, 1f},
                 Shader.TileMode.CLAMP);
         if (starX != null) return; // positions are fractions - generate once
         starX = new float[STAR_COUNT];
@@ -167,7 +167,7 @@ public class HomeBackgroundView extends View {
         for (int i = 0; i < STAR_COUNT; i++) {
             starX[i] = random.nextFloat();
             starY[i] = random.nextFloat();
-            starR[i] = 0.7f + random.nextFloat() * 1.9f;
+            starR[i] = 1.0f + random.nextFloat() * 2.1f;
             starPhase[i] = random.nextFloat() * (float) (Math.PI * 2);
             starSpeed[i] = 0.4f + random.nextFloat() * 1.6f;
             float c = random.nextFloat();
@@ -304,25 +304,25 @@ public class HomeBackgroundView extends View {
         drawGlow(canvas, nebulaRed,
                 viewW * (0.42f + 0.30f * (float) Math.sin(t * 0.045f)),
                 viewH * (0.30f + 0.14f * (float) Math.cos(t * 0.033f)),
-                viewW * 1.25f, 118);
+                viewW * 1.25f, 165);
         drawGlow(canvas, nebulaMagenta,
                 viewW * (0.72f + 0.22f * (float) Math.cos(t * 0.038f + 1.3f)),
                 viewH * (0.58f + 0.16f * (float) Math.sin(t * 0.041f + 0.6f)),
-                viewW * 1.0f, 82);
+                viewW * 1.0f, 120);
         drawGlow(canvas, nebulaPurple,
                 viewW * (0.28f + 0.26f * (float) Math.cos(t * 0.028f + 2.1f)),
                 viewH * (0.78f + 0.12f * (float) Math.sin(t * 0.036f + 1.1f)),
-                viewW * 1.05f, 78);
+                viewW * 1.05f, 115);
         drawGlow(canvas, nebulaBlue,
                 viewW * (0.82f + 0.16f * (float) Math.sin(t * 0.024f + 3.4f)),
                 viewH * (0.16f + 0.10f * (float) Math.cos(t * 0.03f + 2.6f)),
-                viewW * 0.8f, 46);
+                viewW * 0.8f, 75);
 
         // Stars, twinkling.
         for (int i = 0; i < STAR_COUNT; i++) {
             float tw = 0.5f + 0.5f * (float) Math.sin(t * starSpeed[i] + starPhase[i]);
             paint.setColor(starColor[i]);
-            paint.setAlpha((int) (60 + 195 * tw));
+            paint.setAlpha((int) (110 + 145 * tw));
             canvas.drawCircle(starX[i] * viewW, starY[i] * viewH, starR[i], paint);
         }
 
@@ -333,7 +333,7 @@ public class HomeBackgroundView extends View {
             float cx = sparkX[i] * viewW;
             float cy = sparkY[i] * viewH;
             float arm = 5f + 9f * tw;
-            linePaint.setAlpha((int) (40 + 150 * tw));
+            linePaint.setAlpha((int) (70 + 170 * tw));
             linePaint.setStrokeWidth(1.6f);
             canvas.drawLine(cx - arm, cy, cx + arm, cy, linePaint);
             canvas.drawLine(cx, cy - arm, cx, cy + arm, linePaint);
@@ -372,7 +372,7 @@ public class HomeBackgroundView extends View {
             float ry = cloudRy[i] * viewH;
             // Red rim light under each puff (soft glow bitmap, stretched).
             dst.set(cx - rx, cy - ry + ry * 0.42f, cx + rx, cy + ry + ry * 0.42f);
-            paint.setAlpha(52);
+            paint.setAlpha(80);
             canvas.drawBitmap(nebulaRed, null, dst, paint);
             // Soft dark cloud body.
             dst.set(cx - rx, cy - ry, cx + rx, cy + ry);
@@ -411,7 +411,7 @@ public class HomeBackgroundView extends View {
             float edge = Math.min(y, viewH - y);
             float fade = Math.min(1f, edge / 100f);
             paint.setColor(emberColor[i]);
-            paint.setAlpha((int) (165 * fade));
+            paint.setAlpha((int) (205 * fade));
             canvas.drawCircle(x, y, emberR[i], paint);
         }
 

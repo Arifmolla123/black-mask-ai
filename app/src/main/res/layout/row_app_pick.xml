@@ -19,7 +19,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:layout_marginStart="12dp"
-        android:textColor="#E8ECF1"
+        android:textColor="#FFFFFF"
         android:textSize="14sp" />
 
     <CheckBox

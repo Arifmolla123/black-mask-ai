@@ -37,7 +37,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="@string/tools_subtitle"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:textSize="13sp" />
 
         <TextView
@@ -46,7 +46,7 @@
             android:text="@string/tools_section_tools"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="18dp" />
 
@@ -90,7 +90,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="@string/tools_status_desc"
-                    android:textColor="#9AA5B1"
+                    android:textColor="#C3CEDD"
                     android:textSize="12.5sp" />
             </LinearLayout>
 
@@ -144,7 +144,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="@string/tools_memory_desc"
-                    android:textColor="#9AA5B1"
+                    android:textColor="#C3CEDD"
                     android:textSize="12.5sp" />
             </LinearLayout>
 
@@ -204,7 +204,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="@string/tools_sms_desc"
-                        android:textColor="#9AA5B1"
+                        android:textColor="#C3CEDD"
                         android:textSize="12.5sp" />
                 </LinearLayout>
 
@@ -231,7 +231,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/scheduled_sms_desc"
                     android:textSize="11sp"
-                    android:textColor="#9AA5B1"
+                    android:textColor="#C3CEDD"
                     android:paddingBottom="10dp" />
 
                 <LinearLayout
@@ -248,7 +248,7 @@
                         android:layout_weight="1"
                         android:text="@string/sms_not_set"
                         android:textSize="12sp"
-                        android:textColor="#9AA5B1" />
+                        android:textColor="#C3CEDD" />
 
                     <Button
                         android:id="@+id/smsPickBtn"
@@ -266,8 +266,8 @@
                     android:layout_height="wrap_content"
                     android:background="@drawable/rounded_input"
                     android:hint="@string/sms_message_hint"
-                    android:textColor="#E8ECF1"
-                    android:textColorHint="#7A8699"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#A9B7C9"
                     android:padding="10dp"
                     android:layout_marginBottom="8dp" />
 
@@ -285,7 +285,7 @@
                         android:layout_weight="1"
                         android:text="@string/sms_no_time"
                         android:textSize="12sp"
-                        android:textColor="#9AA5B1" />
+                        android:textColor="#C3CEDD" />
 
                     <Button
                         android:id="@+id/smsTimeBtn"
@@ -342,7 +342,7 @@
             android:text="@string/tools_quick"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="22dp"
             android:paddingBottom="2dp" />
@@ -352,7 +352,7 @@
             android:layout_height="wrap_content"
             android:text="@string/tools_quick_desc"
             android:textSize="12sp"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:paddingBottom="8dp" />
 
         <HorizontalScrollView
@@ -375,7 +375,7 @@
                     android:background="@drawable/chip_bg"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:textColor="#E8ECF1"
+                    android:textColor="#FFFFFF"
                     android:textSize="12sp" />
 
                 <Button
@@ -386,7 +386,7 @@
                     android:background="@drawable/chip_bg"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:textColor="#E8ECF1"
+                    android:textColor="#FFFFFF"
                     android:textSize="12sp" />
 
                 <Button
@@ -397,7 +397,7 @@
                     android:background="@drawable/chip_bg"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:textColor="#E8ECF1"
+                    android:textColor="#FFFFFF"
                     android:textSize="12sp" />
 
             </LinearLayout>
@@ -418,7 +418,7 @@
             android:layout_height="wrap_content"
             android:text="@string/tools_voice_desc"
             android:textSize="12.5sp"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:paddingTop="2dp" />
 
         <TextView
@@ -442,7 +442,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_02"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -451,7 +451,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_03"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -460,7 +460,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_23"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -469,7 +469,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_19"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -478,7 +478,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_21"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -507,7 +507,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_01"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -516,7 +516,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_22"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -525,7 +525,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_13"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -554,7 +554,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_04"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -563,7 +563,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_09"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -572,7 +572,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_17"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -581,7 +581,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_10"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -610,7 +610,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_12"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -619,7 +619,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_15"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -628,7 +628,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_18"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -637,7 +637,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_16"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -646,7 +646,34 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_24"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:lineSpacingMultiplier="1.15"
+                android:padding="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/tools_ex_25"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:lineSpacingMultiplier="1.15"
+                android:padding="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/tools_ex_26"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:lineSpacingMultiplier="1.15"
+                android:padding="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/tools_ex_27"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -675,7 +702,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_05"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -684,7 +711,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_06"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -693,7 +720,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_07"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -702,7 +729,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_08"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -731,7 +758,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_sos"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -740,7 +767,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_14"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />
@@ -749,7 +776,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/tools_ex_11"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.15"
                 android:padding="4dp" />

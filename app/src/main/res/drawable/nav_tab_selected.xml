@@ -5,10 +5,10 @@
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="17dp" />
-            <solid android:color="#1FFF2A3C" />
+            <solid android:color="#33FF2A3C" />
             <stroke
                 android:width="3dp"
-                android:color="#40FF2A3C" />
+                android:color="#66FF2A3C" />
         </shape>
     </item>
     <item
@@ -20,12 +20,12 @@
             <corners android:radius="15dp" />
             <gradient
                 android:angle="135"
-                android:startColor="#59FF2A3C"
+                android:startColor="#80FF2A3C"
                 android:endColor="#2E8A1220"
                 android:type="linear" />
             <stroke
                 android:width="1dp"
-                android:color="#B3FF5C6C" />
+                android:color="#E6FF7A88" />
         </shape>
     </item>
 </layer-list>

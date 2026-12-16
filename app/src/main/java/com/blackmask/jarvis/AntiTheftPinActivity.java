@@ -109,7 +109,7 @@ public class AntiTheftPinActivity extends Activity {
 
         TextView desc = new TextView(this);
         desc.setText(getString(R.string.antitheft_gate_desc));
-        desc.setTextColor(Color.parseColor("#9AA5B1"));
+        desc.setTextColor(Color.parseColor("#C3CEDD"));
         desc.setTextSize(13);
         desc.setGravity(Gravity.CENTER);
         desc.setPadding(0, 0, 0, 32);

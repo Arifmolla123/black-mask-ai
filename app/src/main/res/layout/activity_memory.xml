@@ -24,7 +24,7 @@
                 android:text="@string/memory_title"
                 android:textSize="20sp"
                 android:textStyle="bold"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:paddingBottom="6dp" />
 
             <TextView
@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/memory_hint"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="12dp" />
 
             <LinearLayout

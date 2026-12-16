@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:text="@string/bubble_listen"
             android:textSize="16sp"
-            android:textColor="#E8ECF1" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <LinearLayout
@@ -61,7 +61,7 @@
             android:layout_height="wrap_content"
             android:text="@string/bubble_youtube"
             android:textSize="16sp"
-            android:textColor="#E8ECF1" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <LinearLayout
@@ -82,7 +82,7 @@
             android:layout_height="wrap_content"
             android:text="@string/bubble_whatsapp"
             android:textSize="16sp"
-            android:textColor="#E8ECF1" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <LinearLayout
@@ -103,7 +103,7 @@
             android:layout_height="wrap_content"
             android:text="@string/bubble_flashlight"
             android:textSize="16sp"
-            android:textColor="#E8ECF1" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <LinearLayout
@@ -146,7 +146,7 @@
             android:layout_height="wrap_content"
             android:text="@string/bubble_lock"
             android:textSize="16sp"
-            android:textColor="#E8ECF1" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <View

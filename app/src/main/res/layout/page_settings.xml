@@ -26,7 +26,7 @@
             android:text="@string/settings_key_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingBottom="6dp" />
 
@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:text="@string/settings_key_hint"
             android:textSize="11sp"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:paddingBottom="6dp" />
 
         <LinearLayout
@@ -50,7 +50,7 @@
                 android:layout_weight="1"
                 android:hint="@string/key_input_hint"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#7A8699"
+                android:textColorHint="#A9B7C9"
                 android:background="@drawable/rounded_input"
                 android:padding="12dp" />
 
@@ -83,7 +83,7 @@
             android:text="@string/settings_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -100,7 +100,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/speak_replies"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:checked="true" />
 
             <CheckBox
@@ -108,21 +108,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/continuous_mic"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <CheckBox
                 android:id="@+id/floatCheck"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/floating_mic"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <CheckBox
                 android:id="@+id/briefCheck"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/morning_briefing"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
         </LinearLayout>
 
@@ -132,7 +132,7 @@
             android:text="@string/voice_lang_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -156,7 +156,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/voice_lang_hint"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingTop="8dp" />
 
         </LinearLayout>
@@ -167,7 +167,7 @@
             android:text="@string/app_lang_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -191,7 +191,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/app_lang_hint"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingTop="8dp" />
 
         </LinearLayout>
@@ -202,7 +202,7 @@
             android:text="@string/autotap_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -220,7 +220,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/autotap_off"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
             <TextView
@@ -228,7 +228,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/autotap_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <LinearLayout
@@ -263,7 +263,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/autotap_greyed"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingTop="10dp" />
 
         </LinearLayout>
@@ -274,7 +274,7 @@
             android:text="@string/automation_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -300,7 +300,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/sms_last_none"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:layout_marginTop="4dp" />
 
             <Button
@@ -327,14 +327,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_ring"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_ring_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <CheckBox
@@ -342,14 +342,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_loc"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_loc_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <CheckBox
@@ -357,14 +357,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_otp"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/auto_otp_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <CheckBox
@@ -372,14 +372,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/driving"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/driving_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <CheckBox
@@ -387,14 +387,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/missed_sms"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/missed_sms_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <CheckBox
@@ -402,14 +402,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/read_notif"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/read_notif_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
             <TextView
@@ -418,7 +418,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/notif_off"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
             <Button
@@ -435,7 +435,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/screening"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:paddingTop="10dp" />
 
             <TextView
@@ -443,7 +443,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/screening_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
         </LinearLayout>
@@ -454,7 +454,7 @@
             android:text="@string/sos_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -471,14 +471,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/sos_toggle"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/sos_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="10dp" />
 
             <TextView
@@ -487,7 +487,7 @@
                 android:text="@string/sos_contact_1"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -502,7 +502,7 @@
                     android:layout_weight="1"
                     android:text="@string/sos_not_set"
                     android:textSize="12sp"
-                    android:textColor="#9AA5B1" />
+                    android:textColor="#C3CEDD" />
 
                 <Button
                     android:id="@+id/sosPick1"
@@ -520,7 +520,7 @@
                 android:text="@string/sos_contact_2"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -535,7 +535,7 @@
                     android:layout_weight="1"
                     android:text="@string/sos_not_set"
                     android:textSize="12sp"
-                    android:textColor="#9AA5B1" />
+                    android:textColor="#C3CEDD" />
 
                 <Button
                     android:id="@+id/sosPick2"
@@ -553,7 +553,7 @@
                 android:text="@string/sos_contact_3"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -567,7 +567,7 @@
                     android:layout_weight="1"
                     android:text="@string/sos_not_set"
                     android:textSize="12sp"
-                    android:textColor="#9AA5B1" />
+                    android:textColor="#C3CEDD" />
 
                 <Button
                     android:id="@+id/sosPick3"
@@ -587,7 +587,7 @@
             android:text="@string/antitheft_title"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="#7A8699"
+            android:textColor="#A9B7C9"
             android:letterSpacing="0.15"
             android:paddingTop="16dp"
             android:paddingBottom="6dp" />
@@ -604,14 +604,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/antitheft_toggle"
-                android:textColor="#E8ECF1" />
+                android:textColor="#FFFFFF" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/antitheft_desc"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
             <TextView
@@ -620,7 +620,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/antitheft_status_off"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
             <TextView
@@ -667,7 +667,7 @@
                 android:text="@string/antitheft_number"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                android:textColor="#E8ECF1"
+                android:textColor="#FFFFFF"
                 android:paddingTop="10dp" />
 
             <LinearLayout
@@ -682,7 +682,7 @@
                     android:layout_weight="1"
                     android:text="@string/antitheft_not_set"
                     android:textSize="12sp"
-                    android:textColor="#9AA5B1" />
+                    android:textColor="#C3CEDD" />
 
                 <Button
                     android:id="@+id/antitheftPick"
@@ -711,7 +711,7 @@
             android:layout_height="wrap_content"
             android:text="@string/footer"
             android:textSize="11sp"
-            android:textColor="#5A6577"
+            android:textColor="#8FA0B5"
             android:gravity="center"
             android:paddingTop="16dp"
             android:paddingBottom="4dp" />

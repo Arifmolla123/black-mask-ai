@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:hint="@string/applock_search_hint"
         android:textColor="#FFFFFF"
-        android:textColorHint="#7A8699"
+        android:textColorHint="#A9B7C9"
         android:background="@drawable/rounded_input"
         android:padding="12dp"
         android:inputType="text" />

@@ -3,6 +3,8 @@ package com.blackmask.jarvis;
 import android.Manifest;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -214,6 +216,9 @@ public class CommandEngine {
             {"schedule sms", "schedule"},
             {"read screen", "screen", "read"},
             {"read screen verbatim", "verbatim", "everything"},
+            {"what is on the screen", "screen", "what"},
+            {"draft reply", "reply", "answer"},
+            {"remember from screen", "remember", "screen"},
 
 
             {"what is the time", "time"},
@@ -824,6 +829,18 @@ public class CommandEngine {
         String src = inputLang == 0 ? text : nt;
         String t = nt.toLowerCase(Locale.ENGLISH).trim();
 
+        // Save from screen (v4.9.67): "স্ক্রিন থেকে মনে রাখো" / bare
+        // "এটা মনে রাখো" with NO spoken content saves what is on the
+        // screen. Checked before the memory handler, which would
+        // otherwise ask "কী মনে রাখবো?". With content ("এটা মনে
+        // রাখো তো 2447") screenSaveTarget returns null and the
+        // v4.9.61 spoken-content save runs exactly as before.
+        String saveTarget = screenSaveTarget(text);
+        if (saveTarget != null) {
+            saveFromScreen(ctx, lang, reply, detectStyle(text, lang), saveTarget);
+            return true;
+        }
+
         // Memories first (v4.9.61): free-form "এটা মনে রাখো তো 2447"
         // used to miss every branch (or land in a separate one-off note),
         // so nothing appeared on the Memories page. Handle save / list /
@@ -856,6 +873,19 @@ public class CommandEngine {
                 reply.say(loc(lang, "Okay, stopped.", "ঠিক আছে, থামলাম।",
                         "ठीक है, रुक गया।"));
             }
+            return true;
+        }
+        // Reply draft from screen (v4.9.67): "এটার উত্তর দাও" types
+        // a drafted reply into the chat box - never sends it.
+        if (isReplyDraftAsk(text, rawLow, t)) {
+            draftReplyFromScreen(ctx, lang, reply, text, detectStyle(text, lang));
+            return true;
+        }
+        // Screen Q&A (v4.9.67): "স্ক্রিনে কে কী বলেছে?" answered from
+        // the screen text only. Before read-screen so a question
+        // about the screen is not turned into a full reading.
+        if (isScreenQuestion(text, rawLow, t)) {
+            answerScreenQuestion(ctx, lang, reply, text, detectStyle(text, lang));
             return true;
         }
         boolean verbatim = isVerbatimAsk(text, rawLow, t);
@@ -3072,7 +3102,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3834,49 +3864,123 @@ public class CommandEngine {
      */
 
     /**
-     * Screen reader (v4.9.64, smart-explain v4.9.66): by default
-     * explain the screen SIMPLY in the language/script Arif asked
-     * in - what this screen is and the main content in a few plain
-     * sentences, not every button and label. Explicit "হুবহু পড়ো /
-     * সব লেখা পড়ো / read everything" reads verbatim as before.
-     * Smart mode needs net (Gemini key if saved, else Pollinations);
-     * offline or on AI failure it falls back to a trimmed verbatim
-     * reading and says so. Password fields are announced as a
-     * password box only - characters are never collected, sent or
-     * spoken. Screen content is never written to chat history.
-     * Styles: 0 English, 1 Bengali script, 2 Hindi script,
-     * 3 Roman Bengali, 4 Roman Hindi.
+     * Screen reader (v4.9.64, smart-explain v4.9.66, auto-scroll
+     * v4.9.67): by default explain the screen SIMPLY in the
+     * language/script Arif asked in - what this screen is and the
+     * main content in a few plain sentences, not every button and
+     * label. Explicit "হুবহু পড়ো / সব লেখা পড়ো / read everything"
+     * reads verbatim. Whole-screen reads auto-scroll long pages
+     * (up to 8 scrolls, overlap deduped); last/today scope stays on
+     * the visible screen. Smart mode needs net (Gemini key if
+     * saved, else Pollinations); offline or on AI failure it falls
+     * back to a trimmed verbatim reading and says so. Password
+     * fields are announced as a password box only - characters are
+     * never collected, sent or spoken. Screen content is never
+     * written to chat history. Styles: 0 English, 1 Bengali script,
+     * 2 Hindi script, 3 Roman Bengali, 4 Roman Hindi.
      */
     public static void readScreenAloud(Context ctx, int lang, Reply reply,
                                        boolean verbatim, int style, int scope) {
-        if (!BlackMaskAccessibilityService.isEnabled(ctx)
-                || !BlackMaskAccessibilityService.isRunning()) {
-            reply.say(locStyle(style,
-                    "Screen reading needs auto-tap on. Go to Settings and turn on Auto-tap (Accessibility) for Black Mask AI, then say read screen again.",
-                    "স্ক্রিন পড়তে অটো-ট্যাপ চালু লাগবে। সেটিংসে গিয়ে Black Mask AI-এর অটো-ট্যাপ (Accessibility) চালু করো, তারপর আবার বলো স্ক্রিনটা পড়ো।",
-                    "स्क्रीन पढ़ने के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो स्क्रीन पढ़ो।",
-                    "Screen porte auto-tap chalu lagbe. Settings e giye Black Mask AI er auto-tap (Accessibility) chalu koro, tarpor abar bolo screen ta poro.",
-                    "Screen padhne ke liye auto-tap chalu chahiye. Settings mein jaakar Black Mask AI ka auto-tap (Accessibility) chalu karo, phir bolo screen padho."));
-            return;
-        }
-        List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
-        if (items == null || items.isEmpty()) {
-            reply.say(locStyle(style,
-                    "I could not find any text on this screen. Some apps, like banking apps, hide their text.",
-                    "এই স্ক্রিনে কোনো লেখা পেলাম না। ব্যাংকের মতো কিছু অ্যাপ লেখা লুকিয়ে রাখে।",
-                    "इस स्क्रीन पर कोई लिखा नहीं मिला। बैंक जैसे कुछ ऐप अपना लिखा छिपाते हैं।",
-                    "Ei screen e kono lekha pelam na. Bank er moto kichu app lekha lukiye rakhe.",
-                    "Is screen par koi likha nahi mila. Bank jaise kuch app apna likha chhupate hain."));
-            return;
-        }
-        final int gen = ++screenReadGeneration;
+        if (!screenGate(ctx, style, reply)) return;
         boolean live = JarvisService.liveRunning && JarvisService.liveReady;
-        int charCap = live ? 2000 : 4000;
+        boolean scrollable = scope == 0
+                && BlackMaskAccessibilityService.hasScrollableScreen();
+        if (scope == 0 && verbatim && !live) {
+            // Verbatim auto-scroll (v4.9.67): read this screen, scroll,
+            // read the new part, repeat - stop paths halt it at once
+            // via the generation counter.
+            List<String> first = BlackMaskAccessibilityService.collectScreenText(lang);
+            if (first == null || first.isEmpty()) {
+                reply.say(emptyScreenText(style));
+                return;
+            }
+            reply.say(scrollable
+                    ? locStyle(style, "Long page - scrolling and reading it all.",
+                            "লম্বা পেজ, স্ক্রল করে পড়ছি।",
+                            "लंबा पेज है, स्क्रॉल करके पढ़ रहा हूँ।",
+                            "Lomba page, scroll kore porchi.",
+                            "Lamba page hai, scroll karke padh raha hoon.")
+                    : verbatimIntroText(style));
+            final int gen = ++screenReadGeneration;
+            screenReadingActive = true;
+            final Context appCtx = ctx.getApplicationContext();
+            new Thread(() -> verbatimAutoScroll(appCtx, lang, style, gen, first)).start();
+            return;
+        }
+        if (scope == 0 && !liveToolCallInProgress) {
+            // Collect across scrolls first (smart explain / Live /
+            // offline fallback), then hand over once.
+            boolean online = isOnline(ctx);
+            String intro;
+            if (verbatim) {
+                intro = scrollable
+                        ? locStyle(style, "Long page - scrolling and reading it all.",
+                                "লম্বা পেজ, স্ক্রল করে পড়ছি।",
+                                "लंबा पेज है, स्क्रॉल करके पढ़ रहा हूँ।",
+                                "Lomba page, scroll kore porchi.",
+                                "Lamba page hai, scroll karke padh raha hoon.")
+                        : verbatimIntroText(style);
+            } else if (online) {
+                intro = scrollable
+                        ? locStyle(style, "Wait a moment, scrolling through and understanding it.",
+                                "একটু দাঁড়াও, স্ক্রল করে বুঝে বলছি।",
+                                "थोड़ा रुको, स्क्रॉल करके समझकर बताता हूँ।",
+                                "Ektu darao, scroll kore bujhe bolchi.",
+                                "Thoda ruko, scroll karke samajhkar batata hoon.")
+                        : smartIntroText(style);
+            } else {
+                intro = offlineNoticeText(style) + (scrollable
+                        ? locStyle(style, " Scrolling through the long page.",
+                                " লম্বা পেজটা স্ক্রল করে পড়ছি।",
+                                " लंबा पेज स्क्रॉल करके पढ़ रहा हूँ।",
+                                " Lomba page ta scroll kore porchi.",
+                                " Lamba page scroll karke padh raha hoon.")
+                        : "");
+            }
+            reply.say(intro);
+            final int gen = ++screenReadGeneration;
+            screenReadingActive = true;
+            final Context appCtx = ctx.getApplicationContext();
+            final int budget = live ? 2200
+                    : online ? (hasGeminiKey(ctx) ? 4300 : 2300) : 4200;
+            new Thread(() -> {
+                List<String> items = collectWithScroll(appCtx, lang, gen, budget, 8);
+                if (gen != screenReadGeneration) return;
+                if (items.isEmpty()) {
+                    screenReadingActive = false;
+                    deliverAnswer(appCtx, emptyScreenText(style));
+                    return;
+                }
+                continueRead(appCtx, lang, reply, verbatim, style, scope, items, gen, true);
+            }).start();
+            return;
+        }
+        // Synchronous path: last/today scope, or a Live tool call
+        // (the tool result must carry the screen text back).
+        final int gen = ++screenReadGeneration;
+        List<String> items = scope == 0
+                ? collectWithScroll(ctx, lang, gen, 2200, 4)
+                : BlackMaskAccessibilityService.collectScreenText(lang);
+        if (items == null || items.isEmpty()) {
+            reply.say(emptyScreenText(style));
+            return;
+        }
+        continueRead(ctx, lang, reply, verbatim, style, scope, items, gen, false);
+    }
+
+    /** Second half of read-screen once the items are collected. */
+    private static void continueRead(Context ctx, int lang, Reply reply,
+                                     boolean verbatim, int style, int scope,
+                                     List<String> items, int gen,
+                                     boolean introSpoken) {
+        boolean live = JarvisService.liveRunning && JarvisService.liveReady;
+        int charCap = live ? 2000 : verbatim ? 12000 : 6000;
+        int itemCap = scope == 0 ? 220 : 60;
         boolean truncated = false;
         List<String> capped = new ArrayList<>();
         int chars = 0;
         for (String it : items) {
-            if (capped.size() >= 60 || chars + it.length() > charCap) {
+            if (capped.size() >= itemCap || chars + it.length() > charCap) {
                 truncated = true;
                 break;
             }
@@ -3932,11 +4036,13 @@ public class CommandEngine {
             if (liveToolCallInProgress) {
                 reply.say(sb.toString());
             } else if (JarvisService.sendLiveText(sb.toString())) {
-                reply.say(locStyle(style, "Explaining the screen in Live voice.",
-                        "Live-এর গলায় স্ক্রিন বুঝিয়ে বলছি।",
-                        "Live की आवाज़ में स्क्रीन समझा रहा हूँ।",
-                        "Live er golay screen bujhiye bolchi.",
-                        "Live ki awaaz mein screen samjha raha hoon."));
+                if (!introSpoken) {
+                    reply.say(locStyle(style, "Explaining the screen in Live voice.",
+                            "Live-এর গলায় স্ক্রিন বুঝিয়ে বলছি।",
+                            "Live की आवाज़ में स्क्रीन समझा रहा हूँ।",
+                            "Live er golay screen bujhiye bolchi.",
+                            "Live ki awaaz mein screen samjha raha hoon."));
+                }
             } else {
                 liveReadingActive = false;
                 screenReadingActive = false;
@@ -3949,33 +4055,20 @@ public class CommandEngine {
             return;
         }
         if (verbatim) {
-            reply.say(locStyle(style, "Reading the screen exactly as written.",
-                    "স্ক্রিনের লেখা হুবহু পড়ছি।",
-                    "स्क्रीन का लिखा हुबहू पढ़ रहा हूँ।",
-                    "Screen er lekha hubohu porchi.",
-                    "Screen ka likha hubahu padh raha hoon."));
+            if (!introSpoken) reply.say(verbatimIntroText(style));
             speakVerbatim(ctx, lang, style, scopedItems(capped, scope), truncated);
             return;
         }
         // Smart explain (default): needs net for the AI. Offline or
         // AI failure -> trimmed verbatim, said plainly, never a hang.
         if (!isOnline(ctx)) {
-            reply.say(locStyle(style,
-                    "No net, so I cannot explain it simply. Reading the main text exactly as written.",
-                    "নেট নেই, তাই সহজ করে বলতে পারছি না। মূল লেখাগুলো হুবহু পড়ছি।",
-                    "नेट नहीं है, इसलिए आसान करके नहीं बता सकता। मुख्य लिखा हुबहू पढ़ रहा हूँ।",
-                    "Net nei, tai shohoj kore bolte parchi na. Mul lekhagulo hubohu porchi.",
-                    "Net nahi hai, isliye aasan karke nahi bata sakta. Mukhya likha hubahu padh raha hoon."));
+            if (!introSpoken) reply.say(offlineNoticeText(style));
             speakVerbatim(ctx, lang, style,
                     scopedItems(trimmedItems(capped), scope), truncated);
             return;
         }
         screenReadingActive = true;
-        reply.say(locStyle(style, "Wait a moment, let me understand and tell you.",
-                "একটু দাঁড়াও, বুঝে বলছি।",
-                "थोड़ा रुको, समझकर बताता हूँ।",
-                "Ektu darao, bujhe bolchi.",
-                "Thoda ruko, samajhkar batata hoon."));
+        if (!introSpoken) reply.say(smartIntroText(style));
         // Pollinations is a GET URL - keep its input shorter. With a
         // Gemini key the POST body can carry the full capped text.
         int aiCap = hasGeminiKey(ctx) ? 3500 : 1500;
@@ -4010,23 +4103,7 @@ public class CommandEngine {
         final Context appCtx = ctx.getApplicationContext();
         final boolean truncF = truncated;
         new Thread(() -> {
-            String answer = null;
-            try {
-                java.util.concurrent.ExecutorService ex =
-                        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                            Thread th = new Thread(r);
-                            th.setDaemon(true);
-                            return th;
-                        });
-                java.util.concurrent.Future<String> f =
-                        ex.submit(() -> aiChatReply(appCtx, prompt));
-                try {
-                    answer = f.get(20, java.util.concurrent.TimeUnit.SECONDS);
-                } catch (Exception timeout) {
-                    f.cancel(true);
-                }
-                ex.shutdownNow();
-            } catch (Exception ignored) {}
+            String answer = aiAnswerTimed(appCtx, prompt, 20);
             // Stopped (or a newer read started) while waiting: the
             // late answer must not speak over the stop.
             if (gen != screenReadGeneration || !screenReadingActive) return;
@@ -4048,24 +4125,689 @@ public class CommandEngine {
         }).start();
     }
 
+    /**
+     * Collect screen text across auto-scrolls (v4.9.67): collect,
+     * scroll forward, wait for the page to settle, collect again,
+     * keep only items not seen before. Stops at the scroll cap, the
+     * char budget, two scrolls with nothing new, a scroll that
+     * cannot move, or a stop (generation change).
+     */
+    private static List<String> collectWithScroll(Context ctx, int lang, int gen,
+                                                  int charBudget, int maxScrolls) {
+        List<String> all = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int chars = addNewItems(all, seen,
+                BlackMaskAccessibilityService.collectScreenText(lang));
+        int scrolls = 0;
+        int emptyStreak = 0;
+        while (scrolls < maxScrolls && chars < charBudget
+                && gen == screenReadGeneration) {
+            if (!BlackMaskAccessibilityService.scrollScreenForward()) break;
+            scrolls++;
+            if (!sleepChecking(gen, 850)) break;
+            int added = addNewItems(all, seen,
+                    BlackMaskAccessibilityService.collectScreenText(lang));
+            chars += added;
+            if (added == 0) {
+                if (++emptyStreak >= 2) break;
+            } else {
+                emptyStreak = 0;
+            }
+        }
+        return all;
+    }
+
+    /** Add not-yet-seen items; returns chars added. */
+    private static int addNewItems(List<String> all, Set<String> seen,
+                                   List<String> page) {
+        if (page == null) return 0;
+        int added = 0;
+        for (String it : page) {
+            if (it == null || it.isEmpty() || seen.contains(it)) continue;
+            seen.add(it);
+            all.add(it);
+            added += it.length();
+        }
+        return added;
+    }
+
+    /** Sleep in slices; false when a stop bumped the generation. */
+    private static boolean sleepChecking(int gen, long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            if (gen != screenReadGeneration) return false;
+            try {
+                Thread.sleep(Math.min(200, end - System.currentTimeMillis()));
+            } catch (InterruptedException e) {
+                return false;
+            }
+        }
+        return gen == screenReadGeneration;
+    }
+
+    /**
+     * Verbatim auto-scroll reading (v4.9.67): queue this screen's
+     * chunks, then while they speak, scroll and queue the new part
+     * after them (append - never flushes). Orb/bubble tap, "থামো"
+     * or Live off bump the generation and flush TTS, halting both
+     * scrolling and reading immediately.
+     */
+    private static void verbatimAutoScroll(Context ctx, int lang, int style,
+                                           int gen, List<String> firstItems) {
+        Set<String> seen = new HashSet<>();
+        List<String> first = new ArrayList<>();
+        int totalChars = addNewItems(first, seen, firstItems);
+        ArrayList<String> chunks = verbatimChunks(first);
+        if (chunks.isEmpty()) {
+            screenReadingActive = false;
+            deliverAnswer(ctx, emptyScreenText(style));
+            return;
+        }
+        JarvisService.speakQueued(ctx, chunks);
+        int queuedChars = totalChars;
+        int scrolls = 0;
+        int emptyStreak = 0;
+        boolean appended = false;
+        while (scrolls < 8 && totalChars < 12000) {
+            long estimate = Math.min(20000, 1200 + queuedChars * 55L);
+            if (!sleepChecking(gen, estimate)) return;
+            if (!BlackMaskAccessibilityService.scrollScreenForward()) break;
+            scrolls++;
+            if (!sleepChecking(gen, 850)) return;
+            List<String> fresh = new ArrayList<>();
+            int added = addNewItems(fresh, seen,
+                    BlackMaskAccessibilityService.collectScreenText(lang));
+            if (added == 0) {
+                queuedChars = 0;
+                if (++emptyStreak >= 2) break;
+                continue;
+            }
+            emptyStreak = 0;
+            totalChars += added;
+            queuedChars = added;
+            ArrayList<String> more = verbatimChunks(fresh);
+            if (!more.isEmpty()) {
+                JarvisService.speakQueuedAppend(ctx, more, false);
+                appended = true;
+            }
+        }
+        if (gen != screenReadGeneration) return;
+        if (appended) {
+            String endNote = (totalChars >= 12000 || scrolls >= 8)
+                    ? locStyle(style,
+                            "There is still more below. Scroll down and say read screen again.",
+                            "নিচে আরও লেখা আছে। স্ক্রল করে আবার বলো স্ক্রিনটা পড়ো।",
+                            "नीचे और लिखा है। स्क्रॉल करके फिर बोलो स्क्रीन पढ़ो।",
+                            "Niche aro lekha ache. Scroll kore abar bolo screen ta poro.",
+                            "Neeche aur likha hai. Scroll karke phir bolo screen padho.")
+                    : locStyle(style, "Finished reading.", "পড়া শেষ।",
+                            "पढ़ना खत्म।", "Pora shesh.", "Padhna khatm.");
+            ArrayList<String> end = new ArrayList<>();
+            end.add(endNote);
+            JarvisService.speakQueuedAppend(ctx, end, true);
+        }
+        // No appended chunks: the first queue's last chunk already
+        // carries screen_last and clears the flags when done.
+    }
+
+    // ---------- screen Q&A / reply draft / save-from-screen (v4.9.67) ----------
+
+    /** Accessibility gate shared by every screen feature. */
+    private static boolean screenGate(Context ctx, int style, Reply reply) {
+        if (BlackMaskAccessibilityService.isEnabled(ctx)
+                && BlackMaskAccessibilityService.isRunning()) return true;
+        reply.say(locStyle(style,
+                "Screen reading needs auto-tap on. Go to Settings and turn on Auto-tap (Accessibility) for Black Mask AI, then try again.",
+                "স্ক্রিন পড়তে অটো-ট্যাপ চালু লাগবে। সেটিংসে গিয়ে Black Mask AI-এর অটো-ট্যাপ (Accessibility) চালু করো, তারপর আবার বলো।",
+                "स्क्रीन पढ़ने के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो।",
+                "Screen porte auto-tap chalu lagbe. Settings e giye Black Mask AI er auto-tap (Accessibility) chalu koro, tarpor abar bolo.",
+                "Screen padhne ke liye auto-tap chalu chahiye. Settings mein jaakar Black Mask AI ka auto-tap (Accessibility) chalu karo, phir bolo."));
+        return false;
+    }
+
+    private static String emptyScreenText(int style) {
+        return locStyle(style,
+                "I could not find any text on this screen. Some apps, like banking apps, hide their text.",
+                "এই স্ক্রিনে কোনো লেখা পেলাম না। ব্যাংকের মতো কিছু অ্যাপ লেখা লুকিয়ে রাখে।",
+                "इस स्क्रीन पर कोई लिखा नहीं मिला। बैंक जैसे कुछ ऐप अपना लिखा छिपाते हैं।",
+                "Ei screen e kono lekha pelam na. Bank er moto kichu app lekha lukiye rakhe.",
+                "Is screen par koi likha nahi mila. Bank jaise kuch app apna likha chhupate hain.");
+    }
+
+    private static String verbatimIntroText(int style) {
+        return locStyle(style, "Reading the screen exactly as written.",
+                "স্ক্রিনের লেখা হুবহু পড়ছি।",
+                "स्क्रीन का लिखा हुबहू पढ़ रहा हूँ।",
+                "Screen er lekha hubohu porchi.",
+                "Screen ka likha hubahu padh raha hoon.");
+    }
+
+    private static String smartIntroText(int style) {
+        return locStyle(style, "Wait a moment, let me understand and tell you.",
+                "একটু দাঁড়াও, বুঝে বলছি।",
+                "थोड़ा रुको, समझकर बताता हूँ।",
+                "Ektu darao, bujhe bolchi.",
+                "Thoda ruko, samajhkar batata hoon.");
+    }
+
+    private static String offlineNoticeText(int style) {
+        return locStyle(style,
+                "No net, so I cannot explain it simply. Reading the main text exactly as written.",
+                "নেট নেই, তাই সহজ করে বলতে পারছি না। মূল লেখাগুলো হুবহু পড়ছি।",
+                "नेट नहीं है, इसलिए आसान करके नहीं बता सकता। मुख्य लिखा हुबहू पढ़ रहा हूँ।",
+                "Net nei, tai shohoj kore bolte parchi na. Mul lekhagulo hubohu porchi.",
+                "Net nahi hai, isliye aasan karke nahi bata sakta. Mukhya likha hubahu padh raha hoon.");
+    }
+
+    /** Async answer delivery: log the answer text to Chat and speak
+     * it. The Reply callback of a voice guess is gone by the time an
+     * AI answer arrives, so this is the reliable path (the raw
+     * screen text itself is never logged). */
+    private static void deliverAnswer(Context ctx, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            screenReadingActive = false;
+            return;
+        }
+        JarvisService.logLine(ctx, "BLACK MASK", text);
+        JarvisService.speakQueued(ctx, chunkSentences(text));
+    }
+
+    /** Blocking AI call with a hard timeout; null on failure. */
+    private static String aiAnswerTimed(Context ctx, String prompt, int seconds) {
+        try {
+            java.util.concurrent.ExecutorService ex =
+                    java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                        Thread th = new Thread(r);
+                        th.setDaemon(true);
+                        return th;
+                    });
+            java.util.concurrent.Future<String> f =
+                    ex.submit(() -> aiChatReply(ctx, prompt));
+            String answer = null;
+            try {
+                answer = f.get(seconds, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception timeout) {
+                f.cancel(true);
+            }
+            ex.shutdownNow();
+            return answer;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Numbered screen text for an AI prompt, capped by key type. */
+    private static String screenTextForAi(Context ctx, List<String> items) {
+        int aiCap = hasGeminiKey(ctx) ? 3500 : 1500;
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (String it : items) {
+            String line = (++n) + ". " + it;
+            if (sb.length() + line.length() + 1 > aiCap) break;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(line);
+        }
+        return sb.toString();
+    }
+
+    private static String cleanAiText(String answer) {
+        if (answer == null) return "";
+        String clean = answer.trim().replace("**", "").replace("#", "").trim();
+        if (clean.length() >= 2
+                && ((clean.startsWith("\"") && clean.endsWith("\""))
+                || (clean.startsWith("“") && clean.endsWith("”")))) {
+            clean = clean.substring(1, clean.length() - 1).trim();
+        }
+        return clean;
+    }
+
+    /**
+     * Screen Q&A (v4.9.67 item 1): "স্ক্রিনে কে কী বলেছে?" answered
+     * ONLY from the screen text, short, in Arif's command language.
+     * Live active: the Live voice answers from the tool result.
+     */
+    private static void answerScreenQuestion(Context ctx, int lang, Reply reply,
+                                             String question, int style) {
+        if (!screenGate(ctx, style, reply)) return;
+        List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
+        if (items == null || items.isEmpty()) {
+            reply.say(emptyScreenText(style));
+            return;
+        }
+        String q = question.trim();
+        if (q.toLowerCase(Locale.ENGLISH).startsWith("screen question")) {
+            q = q.substring("screen question".length()).trim();
+            if (q.isEmpty()) q = "What is on the screen?";
+        }
+        boolean live = JarvisService.liveRunning && JarvisService.liveReady;
+        if (live) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("The user asked a question about the phone screen: \"")
+              .append(q).append("\". Answer ONLY from the following screen text, ")
+              .append("short and simply, in your own voice, in ")
+              .append(stylePromptName(style))
+              .append(" - the language the user is speaking. If the answer is not ")
+              .append("on the screen, say so plainly. Never invent anything. ")
+              .append("If the user says stop/thamo/থামো, stop immediately.\n\n");
+            int chars = 0;
+            for (int i = 0; i < items.size() && chars < 2000; i++) {
+                sb.append(i + 1).append(". ").append(items.get(i)).append("\n");
+                chars += items.get(i).length();
+            }
+            liveReadingActive = true;
+            screenReadingActive = true;
+            if (liveToolCallInProgress) {
+                reply.say(sb.toString());
+            } else if (JarvisService.sendLiveText(sb.toString())) {
+                reply.say(locStyle(style, "Answering from the screen in Live voice.",
+                        "Live-এর গলায় স্ক্রিন দেখে উত্তর দিচ্ছি।",
+                        "Live की आवाज़ में स्क्रीन देखकर जवाब दे रहा हूँ।",
+                        "Live er golay screen dekhe uttor dichhi.",
+                        "Live ki awaaz mein screen dekhkar jawab de raha hoon."));
+            } else {
+                liveReadingActive = false;
+                screenReadingActive = false;
+                reply.say(locStyle(style, "Live voice is not ready yet. Try again in a moment.",
+                        "Live-এর গলা এখনো তৈরি হয়নি। একটু পরে আবার বলো।",
+                        "Live की आवाज़ अभी तैयार नहीं है। थोड़ी देर बाद फिर बोलो।",
+                        "Live er gola ekhono toiri hoyni. Ektu pore abar bolo.",
+                        "Live ki awaaz abhi taiyaar nahi hai. Thodi der baad phir bolo."));
+            }
+            return;
+        }
+        if (!isOnline(ctx)) {
+            reply.say(locStyle(style,
+                    "No net, so I cannot answer from the screen. Turn on the net and ask again.",
+                    "নেট নেই, তাই স্ক্রিন দেখে উত্তর দিতে পারছি না। নেট চালু করে আবার জিজ্ঞেস করো।",
+                    "नेट नहीं है, इसलिए स्क्रीन देखकर जवाब नहीं दे सकता। नेट चालू करके फिर पूछो।",
+                    "Net nei, tai screen dekhe uttor dite parchi na. Net chalu kore abar jiggesh koro.",
+                    "Net nahi hai, isliye screen dekhkar jawab nahi de sakta. Net chalu karke phir puchho."));
+            return;
+        }
+        final int gen = ++screenReadGeneration;
+        screenReadingActive = true;
+        reply.say(locStyle(style, "Wait a moment, let me look at the screen.",
+                "একটু দাঁড়াও, স্ক্রিন দেখে বলছি।",
+                "थोड़ा रुको, स्क्रीन देखकर बताता हूँ।",
+                "Ektu darao, screen dekhe bolchi.",
+                "Thoda ruko, screen dekhkar batata hoon."));
+        final String prompt = "You are Black Mask AI. Below is all the text visible on "
+                + "the user's phone screen, in reading order, one item per line. "
+                + "The user asked: \"" + q + "\". Answer ONLY from this screen text, "
+                + "short and simply, in a few plain sentences. If the answer is not "
+                + "on the screen, say so plainly. Never invent anything. If a line "
+                + "mentions a password box, never guess any password. Reply ONLY in "
+                + stylePromptName(style) + ", no other language, no headings, "
+                + "no bullet points, no markdown.\n\nSCREEN TEXT:\n"
+                + screenTextForAi(ctx, items);
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(() -> {
+            String clean = cleanAiText(aiAnswerTimed(appCtx, prompt, 20));
+            if (gen != screenReadGeneration || !screenReadingActive) return;
+            if (clean.isEmpty()) {
+                deliverAnswer(appCtx, locStyle(style,
+                        "I could not reach the AI, so I could not answer from the screen.",
+                        "AI-এর সাথে যোগাযোগ হলো না, তাই স্ক্রিন দেখে উত্তর দিতে পারলাম না।",
+                        "AI से संपर्क नहीं हुआ, इसलिए स्क्रीन देखकर जवाब नहीं दे पाया।",
+                        "AI er sathe jogajog holo na, tai screen dekhe uttor dite parlam na.",
+                        "AI se sampark nahi hua, isliye screen dekhkar jawab nahi de paya."));
+                return;
+            }
+            if (clean.length() > 900) clean = clean.substring(0, 900);
+            deliverAnswer(appCtx, clean);
+        }).start();
+    }
+
+    /**
+     * Reply draft from screen (v4.9.67 item 2): "এটার উত্তর দাও"
+     * drafts a fitting reply to the last incoming message, types it
+     * into the message box and speaks it. It NEVER presses send -
+     * Arif reviews and sends himself. No editable field: the draft
+     * is copied to the clipboard instead.
+     */
+    private static void draftReplyFromScreen(Context ctx, int lang, Reply reply,
+                                             String command, int style) {
+        if (!screenGate(ctx, style, reply)) return;
+        List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
+        if (items == null || items.isEmpty()) {
+            reply.say(emptyScreenText(style));
+            return;
+        }
+        if (!isOnline(ctx)) {
+            reply.say(locStyle(style,
+                    "No net, so I cannot write a reply. Turn on the net and ask again.",
+                    "নেট নেই, তাই উত্তর লিখতে পারছি না। নেট চালু করে আবার বলো।",
+                    "नेट नहीं है, इसलिए जवाब नहीं लिख सकता। नेट चालू करके फिर बोलो।",
+                    "Net nei, tai uttor likhte parchi na. Net chalu kore abar bolo.",
+                    "Net nahi hai, isliye jawab nahi likh sakta. Net chalu karke phir bolo."));
+            return;
+        }
+        String tone = detectTone(command);
+        final int gen = ++screenReadGeneration;
+        screenReadingActive = true;
+        if (liveToolCallInProgress) {
+            reply.say("Drafting the reply and typing it into the message box now. "
+                    + "It will NOT be sent - the user sends it himself. Say only: একটু দাঁড়াও।");
+        } else {
+            reply.say(locStyle(style, "Wait a moment, writing the reply.",
+                    "একটু দাঁড়াও, উত্তর লিখছি।",
+                    "थोड़ा रुको, जवाब लिख रहा हूँ।",
+                    "Ektu darao, uttor likhchi.",
+                    "Thoda ruko, jawab likh raha hoon."));
+        }
+        final String prompt = "You are Black Mask AI. Below is all the text visible on "
+                + "the user's phone screen, in reading order - it is a chat. Find the "
+                + "last incoming message(s) from the other person and write ONE fitting "
+                + "reply the user can send. Write the reply in the SAME language and "
+                + "script as that incoming message (Bengali, Hindi, English, Banglish "
+                + "or Hinglish - match it exactly). "
+                + (tone.isEmpty() ? "Keep it natural and friendly. " : tone)
+                + "Output ONLY the reply text itself - no quotes, no explanation, "
+                + "no label, no markdown.\n\nSCREEN TEXT:\n"
+                + screenTextForAi(ctx, items);
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(() -> {
+            String draft = cleanAiText(aiAnswerTimed(appCtx, prompt, 20));
+            if (gen != screenReadGeneration || !screenReadingActive) return;
+            if (draft.isEmpty()) {
+                deliverAnswer(appCtx, locStyle(style,
+                        "I could not reach the AI, so I could not write the reply.",
+                        "AI-এর সাথে যোগাযোগ হলো না, তাই উত্তর লিখতে পারলাম না।",
+                        "AI से संपर्क नहीं हुआ, इसलिए जवाब नहीं लिख पाया।",
+                        "AI er sathe jogajog holo na, tai uttor likhte parlam na.",
+                        "AI se sampark nahi hua, isliye jawab nahi likh paya."));
+                return;
+            }
+            if (draft.length() > 500) draft = draft.substring(0, 500);
+            boolean typed = BlackMaskAccessibilityService.typeIntoMessageField(draft);
+            if (typed) {
+                deliverAnswer(appCtx, locStyle(style,
+                        "I typed the reply: " + draft + " - check it and send it yourself.",
+                        "উত্তর লিখে দিলাম: " + draft + " — দেখে নিজে পাঠাও।",
+                        "जवाब लिख दिया: " + draft + " — देखकर खुद भेजो।",
+                        "Uttor likhe dilam: " + draft + " - dekhe nije pathao.",
+                        "Jawab likh diya: " + draft + " - dekhkar khud bhejo."));
+            } else {
+                final String draftF = draft;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager)
+                                appCtx.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("reply", draftF));
+                        }
+                    } catch (Exception ignored) {}
+                });
+                deliverAnswer(appCtx, locStyle(style,
+                        "I could not find the typing box, so I copied the reply: "
+                                + draft + " - paste it and send it yourself.",
+                        "লেখার ঘর পেলাম না, তাই উত্তর কপি করে দিলাম: " + draft
+                                + " — পেস্ট করে নিজে পাঠাও।",
+                        "लिखने का बॉक्स नहीं मिला, इसलिए जवाब कॉपी कर दिया: " + draft
+                                + " — पेस्ट करके खुद भेजो।",
+                        "Lekhar ghor pelam na, tai uttor copy kore dilam: " + draft
+                                + " - paste kore nije pathao.",
+                        "Likhne ka box nahi mila, isliye jawab copy kar diya: " + draft
+                                + " - paste karke khud bhejo."));
+            }
+        }).start();
+    }
+
+    /** Optional tone words in a reply-draft command. */
+    private static String detectTone(String command) {
+        String low = command.toLowerCase(Locale.ENGLISH);
+        if (command.contains("মজা") || command.contains("মজার")
+                || command.contains("मज़ा") || command.contains("मजेदार")
+                || low.contains("funny") || low.contains("moja")) {
+            return "Make it funny and light-hearted. ";
+        }
+        if (command.contains("ভদ্র") || command.contains("नम्र")
+                || low.contains("polite") || low.contains("bhodro")) {
+            return "Make it very polite and respectful. ";
+        }
+        if (command.contains("ছোট") || command.contains("সংক্ষেপ")
+                || command.contains("छोटा") || command.contains("संक्षेप")
+                || low.contains("short") || low.contains("chhoto")) {
+            return "Keep it very short, one line. ";
+        }
+        return "";
+    }
+
+    /**
+     * Save from screen to memory (v4.9.67 item 6): "স্ক্রিন থেকে মনে
+     * রাখো" / bare "এটা মনে রাখো" - the AI extracts what is worth
+     * remembering (number, address, date, price, name, code) or the
+     * named thing ("নম্বরটা মনে রাখো"), saves it with commit +
+     * read-back, and speaks exactly what was saved. Offline or AI
+     * failure: the main visible text is saved trimmed, said plainly.
+     * Password characters are never collected or saved.
+     */
+    private static void saveFromScreen(Context ctx, int lang, Reply reply,
+                                       int style, String target) {
+        if (!screenGate(ctx, style, reply)) return;
+        List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
+        if (items == null || items.isEmpty()) {
+            reply.say(locStyle(style,
+                    "There is no text on this screen to remember.",
+                    "এই স্ক্রিনে মনে রাখার মতো লেখা পেলাম না।",
+                    "इस स्क्रीन पर याद रखने जैसा लिखा नहीं मिला।",
+                    "Ei screen e mone rakhar moto lekha pelam na.",
+                    "Is screen par yaad rakhne jaisa likha nahi mila."));
+            return;
+        }
+        if (!isOnline(ctx)) {
+            String saved = saveTrimmedScreenNote(ctx, style, items);
+            reply.say(saved == null
+                    ? locStyle(style, "Sorry, I could not save that memory.",
+                            "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।",
+                            "माफ़ करना, यह याद सेव नहीं हो पाई।",
+                            "Dukkhito, memory ta save korte parlam na.",
+                            "Maaf karna, yeh yaad save nahi ho payi.")
+                    : locStyle(style,
+                            "No net, so I saved the main text from the screen: " + saved,
+                            "নেট নেই, তাই স্ক্রিনের মূল লেখাটা মনে রাখলাম: " + saved,
+                            "नेट नहीं है, इसलिए स्क्रीन का मुख्य लिखा याद रख लिया: " + saved,
+                            "Net nei, tai screen er mul lekha ta mone rakhlam: " + saved,
+                            "Net nahi hai, isliye screen ka mukhya likha yaad rakh liya: " + saved));
+            return;
+        }
+        final int gen = ++screenReadGeneration;
+        screenReadingActive = true;
+        if (liveToolCallInProgress) {
+            reply.say("Saving the important thing from the screen to memory now. "
+                    + "Say only: একটু দাঁড়াও।");
+        } else {
+            reply.say(locStyle(style, "Wait a moment, remembering from the screen.",
+                    "একটু দাঁড়াও, স্ক্রিন থেকে মনে রাখছি।",
+                    "थोड़ा रुको, स्क्रीन से याद रख रहा हूँ।",
+                    "Ektu darao, screen theke mone rakhchi.",
+                    "Thoda ruko, screen se yaad rakh raha hoon."));
+        }
+        String what = target == null || target.isEmpty()
+                ? "the ONE most important thing worth remembering (a phone number, "
+                + "address, date/time, price, name or code - whatever stands out)"
+                : "this specific thing the user named: \"" + target + "\"";
+        final String prompt = "You are Black Mask AI. Below is all the text visible on "
+                + "the user's phone screen, in reading order. Extract " + what + ". "
+                + "Reply with EXACTLY one line in this form: label: value - a short "
+                + "label in " + stylePromptName(style) + " and the value copied "
+                + "exactly from the screen. If there is nothing worth remembering, "
+                + "reply with exactly: NONE. No other text, no markdown.\n\nSCREEN TEXT:\n"
+                + screenTextForAi(ctx, items);
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(() -> {
+            String answer = cleanAiText(aiAnswerTimed(appCtx, prompt, 20));
+            if (gen != screenReadGeneration || !screenReadingActive) return;
+            String firstLine = answer.split("\n")[0].trim();
+            if (firstLine.equalsIgnoreCase("NONE")) {
+                deliverAnswer(appCtx, locStyle(style,
+                        "There is nothing on this screen worth remembering.",
+                        "এই স্ক্রিনে মনে রাখার মতো কিছু পেলাম না।",
+                        "इस स्क्रीन पर याद रखने जैसा कुछ नहीं मिला।",
+                        "Ei screen e mone rakhar moto kichu pelam na.",
+                        "Is screen par yaad rakhne jaisa kuch nahi mila."));
+                return;
+            }
+            int colon = firstLine.indexOf(':');
+            String label = colon > 0 ? firstLine.substring(0, colon).trim() : "";
+            String value = colon > 0 ? firstLine.substring(colon + 1).trim() : "";
+            if (label.isEmpty() || value.isEmpty() || label.length() > 60
+                    || value.length() > 300) {
+                // AI unreachable or unusable: save the main text trimmed.
+                String saved = saveTrimmedScreenNote(appCtx, style, items);
+                deliverAnswer(appCtx, saved == null
+                        ? locStyle(style, "Sorry, I could not save that memory.",
+                                "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।",
+                                "माफ़ करना, यह याद सेव नहीं हो पाई।",
+                                "Dukkhito, memory ta save korte parlam na.",
+                                "Maaf karna, yeh yaad save nahi ho payi.")
+                        : locStyle(style,
+                                "I could not reach the AI, so I saved the main text from the screen: " + saved,
+                                "AI-এর সাথে যোগাযোগ হলো না, তাই স্ক্রিনের মূল লেখাটা মনে রাখলাম: " + saved,
+                                "AI से संपर्क नहीं हुआ, इसलिए स्क्रीन का मुख्य लिखा याद रख लिया: " + saved,
+                                "AI er sathe jogajog holo na, tai screen er mul lekha ta mone rakhlam: " + saved,
+                                "AI se sampark nahi hua, isliye screen ka mukhya likha yaad rakh liya: " + saved));
+                return;
+            }
+            if (saveMemory(appCtx, label, value)) {
+                deliverAnswer(appCtx, locStyle(style,
+                        "Remembered: " + label + " " + value + ".",
+                        "মনে রাখলাম: " + label + " " + value + "।",
+                        "याद रख लिया: " + label + " " + value + "।",
+                        "Mone rakhlam: " + label + " " + value + ".",
+                        "Yaad rakh liya: " + label + " " + value + "."));
+            } else {
+                deliverAnswer(appCtx, locStyle(style,
+                        "Sorry, I could not save that memory.",
+                        "দুঃখিত, স্মৃতিটা সেভ করতে পারলাম না।",
+                        "माफ़ करना, यह याद सेव नहीं हो पाई।",
+                        "Dukkhito, memory ta save korte parlam na.",
+                        "Maaf karna, yeh yaad save nahi ho payi."));
+            }
+        }).start();
+    }
+
+    /** Offline/AI-failure save: main visible text, trimmed, as a note.
+     * Returns what was saved, or null. */
+    private static String saveTrimmedScreenNote(Context ctx, int style,
+                                                List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (String it : trimmedItems(items)) {
+            if (sb.length() > 0) sb.append("; ");
+            if (sb.length() + it.length() > 480) break;
+            sb.append(it);
+        }
+        String note = sb.toString().trim();
+        if (note.isEmpty()) return null;
+        String noteKey = nextNoteKey(ctx, style == 3 ? 1 : style == 4 ? 2 : style);
+        return saveMemory(ctx, noteKey, note) ? note : null;
+    }
+
+    /**
+     * Is this a save-from-screen command (v4.9.67 item 6)? Returns
+     * the named target ("" = the important thing), or null when it
+     * is not - including spoken-content saves like "এটা মনে রাখো তো
+     * 2447", which keep the v4.9.61 behaviour.
+     */
+    private static String screenSaveTarget(String text) {
+        if (text == null) return null;
+        String clean = cleanMemoryText(text);
+        String[] triggers = {"মনে রেখে দাও", "মনে রাখো", "মনে রেখো",
+                "याद रख लेना", "याद रखना", "याद रखो",
+                "mone rakho", "mone rekho", "yaad rakhna", "yaad rakho",
+                "remember"};
+        String trigger = null;
+        int at = -1;
+        for (String tr : triggers) {
+            int i = clean.indexOf(tr);
+            if (i >= 0 && (at < 0 || i < at
+                    || (i == at && tr.length() > trigger.length()))) {
+                trigger = tr;
+                at = i;
+            }
+        }
+        if (trigger == null) return null;
+        String rest = stripMemoryFillers(
+                (clean.substring(0, at) + " "
+                        + clean.substring(at + trigger.length())).trim());
+        String[] screenWords = {"স্ক্রিন থেকে", "এখান থেকে", "স্ক্রিনের",
+                "स्क्रीन से", "यहाँ से", "screen theke", "ekhan theke",
+                "from the screen", "from screen", "from here", "screen"};
+        for (String w : screenWords) {
+            if (rest.contains(w)) {
+                return stripMemoryFillers(rest.replace(w, " ").trim());
+            }
+        }
+        if (rest.isEmpty()) return ""; // bare "এটা মনে রাখো" / "remember this"
+        String[] targets = {"নম্বরটা", "নম্বর", "ঠিকানাটা", "ঠিকানা",
+                "তারিখটা", "তারিখ", "সময়টা", "দামটা", "দাম", "নামটা",
+                "কোডটা", "number ta", "number", "thikana ta", "address ta",
+                "नंबर", "पता", "तारीख", "कीमत", "नाम"};
+        for (String w : targets) {
+            if (rest.equals(w)) return rest;
+        }
+        return null;
+    }
+
+    /** Reply-draft ask? ("এটার উত্তর দাও", "write a reply") */
+    private static boolean isReplyDraftAsk(String text, String rawLow, String t) {
+        if (t.startsWith("draft reply")) return true;
+        String[] bn = {"এটার উত্তর", "এর উত্তর দাও", "উত্তর দাও", "উত্তর লেখো",
+                "উত্তর লিখে", "জবাব দাও", "জবাব লেখো", "জবাব লিখে"};
+        for (String w : bn) if (text.contains(w)) return true;
+        String[] hi = {"जवाब दो", "जवाब लिखो", "जवाब लिख", "उत्तर दो", "उत्तर लिखो"};
+        for (String w : hi) if (text.contains(w)) return true;
+        String[] en = {"uttor dao", "uttor lekho", "uttor likhe",
+                "jawab do", "jawab likho", "reply dao", "reply lekho",
+                "write a reply", "draft a reply", "reply to this",
+                "write reply", "write the reply"};
+        for (String w : en) if (rawLow.contains(w)) return true;
+        return false;
+    }
+
+    /** Question about the screen? ("স্ক্রিনে কে কী বলেছে?",
+     * "এখানে কী লেখা আছে", "what's on the screen") */
+    private static boolean isScreenQuestion(String text, String rawLow, String t) {
+        if (t.startsWith("screen question")) return true;
+        // A read verb means reading, not Q&A ("স্ক্রিনটা পড়ো").
+        String[] readVerbs = {"পড়ো", "পড়ে শোনাও", "पढ़ो", "screen poro",
+                "screen padho", "read screen", "read the screen"};
+        for (String w : readVerbs) {
+            if (text.contains(w) || rawLow.contains(w)) return false;
+        }
+        // Other screen features keep their own branches.
+        String[] exclusions = {"রেকর্ড", "record", "স্ক্রিনশট", "screenshot",
+                "ব্রাইটনেস", "brightness"};
+        for (String w : exclusions) {
+            if (text.contains(w) || rawLow.contains(w)) return false;
+        }
+        String[] herePhrases = {"এখানে কী লেখা", "এখানে কি লেখা",
+                "এখানে কী আছে", "এখানে কি আছে", "यहाँ क्या लिखा",
+                "ekhane ki lekha", "ekhane ki ache",
+                "what's written here", "whats written here",
+                "what is written here", "what does it say here"};
+        for (String w : herePhrases) {
+            if (text.contains(w) || rawLow.contains(w)) return true;
+        }
+        boolean screenMention = text.contains("স্ক্রিন") || text.contains("स्क्रीन")
+                || rawLow.contains("screen");
+        if (!screenMention) return false;
+        String[] markers = {"কী", "কি", "কে", "কত", "কখন", "কোথায়", "কোন",
+                "লেখা আছে", "বলেছে", "?", "क्या", "कौन", "कितना", "कब", "कहाँ",
+                "what", "who", "how much", "when", "where", "which",
+                "ki lekha", "ke ki", "koto", "kokhon", "kya likha",
+                "kaun", "kitna"};
+        for (String w : markers) {
+            if (text.contains(w) || rawLow.contains(w)) return true;
+        }
+        return false;
+    }
+
     /** Verbatim reading (v4.9.64 path): group consecutive items of
      * the same script so each chunk uses its own language's voice. */
     private static void speakVerbatim(Context ctx, int lang, int style,
                                       List<String> capped, boolean truncated) {
-        ArrayList<String> chunks = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        int curLang = -1;
-        for (String it : capped) {
-            int il = detectLang(it);
-            if (cur.length() > 0 && (il != curLang || cur.length() + it.length() > 220)) {
-                chunks.add(cur.toString());
-                cur = new StringBuilder();
-            }
-            if (cur.length() > 0) cur.append(curLang == 0 ? ". " : "। ");
-            cur.append(it);
-            curLang = il;
-        }
-        if (cur.length() > 0) chunks.add(cur.toString());
+        ArrayList<String> chunks = verbatimChunks(capped);
         if (truncated) {
             chunks.add(loc(lang,
                     "There is more text below. Scroll down and say read screen again.",
@@ -4078,6 +4820,25 @@ public class CommandEngine {
         }
         screenReadingActive = true;
         JarvisService.speakQueued(ctx, chunks);
+    }
+
+    /** Group verbatim items into speakable chunks by script. */
+    private static ArrayList<String> verbatimChunks(List<String> items) {
+        ArrayList<String> chunks = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int curLang = -1;
+        for (String it : items) {
+            int il = detectLang(it);
+            if (cur.length() > 0 && (il != curLang || cur.length() + it.length() > 220)) {
+                chunks.add(cur.toString());
+                cur = new StringBuilder();
+            }
+            if (cur.length() > 0) cur.append(curLang == 0 ? ". " : "। ");
+            cur.append(it);
+            curLang = il;
+        }
+        if (cur.length() > 0) chunks.add(cur.toString());
+        return chunks;
     }
 
     /** Offline/failure fallback trim: keep the main text, drop tiny

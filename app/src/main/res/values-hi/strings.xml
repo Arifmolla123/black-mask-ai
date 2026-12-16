@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.66</string>
+    <string name="footer">Black Mask AI  •  v4.9.67</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -339,4 +339,7 @@
     <string name="tools_grp_fun">❓ जानना और मज़ा</string>
     <string name="tools_grp_sos">🆘 आपातकाल और खोया फोन</string>
     <string name="tools_ex_24">“स्क्रीन पढ़ो” — स्क्रीन पर क्या है आसान करके बताएगा</string>
+    <string name="tools_ex_25">“स्क्रीन पर किसने क्या कहा?” — स्क्रीन पर जो है सिर्फ वहीं से जवाब देगा</string>
+    <string name="tools_ex_26">“इसका जवाब दो” — चैट बॉक्स में जवाब लिख देगा, भेजेगा नहीं</string>
+    <string name="tools_ex_27">“स्क्रीन से याद रखो” — स्क्रीन की ज़रूरी चीज़ मेमोरी में सेव करेगा</string>
 </resources>

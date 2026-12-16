@@ -610,6 +610,132 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         return s.length() > 0;
     }
 
+    // ---------- screen reader auto-scroll + draft typing (v4.9.67) ----------
+
+    /** The biggest scrollable area on screen, or null. */
+    private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo best = null;
+        long bestArea = 0;
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        Rect r = new Rect();
+        while (!q.isEmpty() && seen < 600) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            try {
+                if (n.isScrollable() && n.isVisibleToUser()) {
+                    n.getBoundsInScreen(r);
+                    long area = (long) r.width() * r.height();
+                    if (area > bestArea) { bestArea = area; best = n; }
+                }
+            } catch (Exception ignored) {}
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        return best;
+    }
+
+    /** Is there a scrollable area on the current screen? */
+    public static boolean hasScrollableScreen() {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            return root != null && instance.findScrollable(root) != null;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    /**
+     * Scroll the current screen forward one page (v4.9.67 auto-scroll
+     * reading). Prefers ACTION_SCROLL_FORWARD on the biggest scrollable
+     * area; only when no scrollable node exists does it fall back to a
+     * swipe gesture. Returns false when the scrollable area says it
+     * cannot scroll further (bottom of the page) - no gesture then, so
+     * a chat at its newest message is never pull-refreshed.
+     */
+    public static boolean scrollScreenForward() {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return false;
+            AccessibilityNodeInfo sc = instance.findScrollable(root);
+            if (sc != null) {
+                return sc.performAction(
+                        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            }
+            instance.scrollBy(1);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    /**
+     * Type a drafted reply into the message box of the foreground app
+     * (v4.9.67): the focused editable field if there is one, else the
+     * lowest editable field on screen (the chat box sits at the
+     * bottom). Password fields are never touched. This ONLY types -
+     * it never taps Send; Arif reviews and sends himself.
+     */
+    public static boolean typeIntoMessageField(String text) {
+        if (instance == null || text == null || text.isEmpty()) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return false;
+            AccessibilityNodeInfo focused = null;
+            AccessibilityNodeInfo lowest = null;
+            int lowestTop = -1;
+            Rect r = new Rect();
+            Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+            q.add(root);
+            int seen = 0;
+            while (!q.isEmpty() && seen < 600) {
+                AccessibilityNodeInfo n = q.poll();
+                if (n == null) continue;
+                seen++;
+                try {
+                    if (n.isEditable() && n.isVisibleToUser() && !n.isPassword()) {
+                        if (n.isFocused()) focused = n;
+                        n.getBoundsInScreen(r);
+                        if (r.top > lowestTop) { lowestTop = r.top; lowest = n; }
+                    }
+                } catch (Exception ignored) {}
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) q.add(c);
+                }
+            }
+            AccessibilityNodeInfo target = focused != null ? focused : lowest;
+            if (target == null) return false;
+            android.os.Bundle args = new android.os.Bundle();
+            args.putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                return true;
+            }
+            // Some fields need focus first, then the text.
+            target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            return target.performAction(
+                    AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
     /** Queue an auto-tap for the next matching screen (expires in 25s). */
     public static void setPendingAction(Context ctx, String action) {
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);

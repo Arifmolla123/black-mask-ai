@@ -18,14 +18,14 @@
             android:id="@+id/contactName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#E8ECF1"
+            android:textColor="#FFFFFF"
             android:textSize="14sp" />
 
         <TextView
             android:id="@+id/contactNumber"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:textSize="11sp" />
 
     </LinearLayout>

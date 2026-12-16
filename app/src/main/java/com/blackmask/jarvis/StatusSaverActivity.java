@@ -91,9 +91,9 @@ public class StatusSaverActivity extends Activity {
         setContentView(root);
         EdgeToEdge.applyWithSkyPages(this);
 
-        TextView title = text(getString(R.string.status_saver_title), 22, 0xFFE8ECF1, true);
+        TextView title = text(getString(R.string.status_saver_title), 22, 0xFFFFFFFF, true);
         col.addView(title);
-        TextView sub = text(getString(R.string.status_saver_sub), 13, 0xFF9AA5B1, false);
+        TextView sub = text(getString(R.string.status_saver_sub), 13, 0xFFC3CEDD, false);
         sub.setPadding(0, dp(4), 0, dp(12));
         col.addView(sub);
 
@@ -101,7 +101,7 @@ public class StatusSaverActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.rounded_card_glass);
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
-        TextView steps = text(getString(R.string.status_saver_steps), 13, 0xFFE8ECF1, false);
+        TextView steps = text(getString(R.string.status_saver_steps), 13, 0xFFFFFFFF, false);
         card.addView(steps);
         TextView hint = text(getString(R.string.status_saver_folder_hint), 12, 0xFFFF5C6C, true);
         hint.setPadding(0, dp(10), 0, dp(10));
@@ -127,7 +127,7 @@ public class StatusSaverActivity extends Activity {
         card.addView(btnRow);
         col.addView(card);
 
-        statusText = text("", 13, 0xFF9AA5B1, false);
+        statusText = text("", 13, 0xFFC3CEDD, false);
         statusText.setPadding(0, dp(14), 0, dp(8));
         col.addView(statusText);
 

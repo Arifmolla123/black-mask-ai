@@ -51,7 +51,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/home_subtitle"
                     android:textSize="12sp"
-                    android:textColor="#9AA5B1"
+                    android:textColor="#C3CEDD"
                     android:paddingTop="2dp" />
 
                 <TextView
@@ -87,7 +87,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/home_tap_orb"
                 android:textSize="11sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:gravity="center"
                 android:paddingTop="4dp" />
 
@@ -107,7 +107,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/home_hud"
                 android:textSize="12sp"
-                android:textColor="#9AA5B1"
+                android:textColor="#C3CEDD"
                 android:gravity="center"
                 android:paddingTop="2dp" />
 
@@ -152,7 +152,7 @@
                     android:layout_marginStart="4dp"
                     android:background="@drawable/btn_dark"
                     android:text="@string/home_flash"
-                    android:textColor="#E8ECF1"
+                    android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -188,7 +188,7 @@
             android:layout_height="wrap_content"
             android:text="@string/home_hint"
             android:textSize="12sp"
-            android:textColor="#9AA5B1"
+            android:textColor="#C3CEDD"
             android:gravity="center"
             android:paddingTop="14dp" />
 

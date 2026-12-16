@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.66</string>
+    <string name="footer">Black Mask AI  •  v4.9.67</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -339,4 +339,7 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_grp_fun">❓ Knowing and fun</string>
     <string name="tools_grp_sos">🆘 Emergency and lost phone</string>
     <string name="tools_ex_24">“read screen” — explains what is on the screen, simply</string>
+    <string name="tools_ex_25">“who said what on the screen?” — answers only from what is on the screen</string>
+    <string name="tools_ex_26">“write a reply” — types a reply in the chat box, never sends it</string>
+    <string name="tools_ex_27">“remember from screen” — saves the important thing from the screen</string>
 </resources>

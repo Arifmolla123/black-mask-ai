@@ -814,7 +814,7 @@ public class MainActivity extends Activity {
         if (accessStatus != null) {
             boolean on = BlackMaskAccessibilityService.isEnabled(this);
             accessStatus.setText(on ? getString(R.string.autotap_on) : getString(R.string.autotap_off));
-            accessStatus.setTextColor(on ? 0xFF4CAF50 : 0xFF9AA5B1);
+            accessStatus.setTextColor(on ? 0xFF4CAF50 : 0xFFC3CEDD);
         }
         // Live Talk button label follows the Live call state (v4.9.31).
         if (liveTalkBtn != null) liveTalkBtn.setText(JarvisService.liveRunning ? R.string.live_stop : R.string.live_talk);
@@ -853,7 +853,7 @@ public class MainActivity extends Activity {
             long when = prefs.getLong("last_sms_time", 0);
             if (when == 0) {
                 smsLastStatus.setText(getString(R.string.sms_last_none));
-                smsLastStatus.setTextColor(0xFF9AA5B1);
+                smsLastStatus.setTextColor(0xFFC3CEDD);
             } else {
                 String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                         .format(new java.util.Date(when));
@@ -868,7 +868,7 @@ public class MainActivity extends Activity {
         if (notifStatus != null) {
             boolean on = isNotificationAccessEnabled();
             notifStatus.setText(on ? getString(R.string.notif_on) : getString(R.string.notif_off));
-            notifStatus.setTextColor(on ? 0xFF4CAF50 : 0xFF9AA5B1);
+            notifStatus.setTextColor(on ? 0xFF4CAF50 : 0xFFC3CEDD);
         }
         // Refresh the anti-theft status line.
         refreshAntiTheftLabels();
@@ -991,7 +991,7 @@ public class MainActivity extends Activity {
                         Color.parseColor(user ? "#FFD6DA" : "#FF8A94")),
                 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         tv.setText(ss);
-        tv.setTextColor(Color.parseColor(user ? "#FFFFFF" : "#E8ECF1"));
+        tv.setTextColor(Color.parseColor(user ? "#FFFFFF" : "#FFFFFF"));
         tv.setTextSize(15);
         tv.setTextIsSelectable(true);
         tv.setBackgroundResource(user ? R.drawable.bubble_user : R.drawable.bubble_ai);
