@@ -829,6 +829,13 @@ public class CommandEngine {
         String src = inputLang == 0 ? text : nt;
         String t = nt.toLowerCase(Locale.ENGLISH).trim();
 
+        // Pending contact choice (v4.9.69): we asked "Rahim, or Rahim
+        // Bhai?" because the name match was close/weak - this utterance
+        // may be the answer (yes / no / a name / first / second).
+        // Checked before everything so the answer is never swallowed
+        // by another branch; a fresh command clears the question.
+        if (handlePendingContact(ctx, text, t, lang, reply)) return true;
+
         // Save from screen (v4.9.67): "স্ক্রিন থেকে মনে রাখো" / bare
         // "এটা মনে রাখো" with NO spoken content saves what is on the
         // screen. Checked before the memory handler, which would
@@ -1481,17 +1488,7 @@ public class CommandEngine {
                 reply.say("No message to reply to yet. When a WhatsApp message arrives, I will read it aloud, then you can say: reply <your message>.");
                 return true;
             }
-            String number = findContactNumber(ctx, sender);
-            if (number == null) { reply.say(loc(lang, "I could not find " + sender + " in your contacts.", sender + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + sender + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
-            try {
-                Intent i = new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://wa.me/" + number + "?text=" + URLEncoder.encode(message, "UTF-8")));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply.say("Opening WhatsApp to " + sender + " with your reply ready. Tap send.");
-            } catch (Exception e) {
-                reply.say("Could not open WhatsApp.");
-            }
+            resolveAndAct(ctx, "whatsapp", sender, message, lang, reply);
             return true;
         }
 
@@ -1754,28 +1751,14 @@ public class CommandEngine {
             return true;
         }
 
-        // "call <name>" - calls directly, no tap needed (needs CALL_PHONE permission).
+        // "call <name>" - calls directly, no tap needed (needs
+        // CALL_PHONE permission). Name matching goes through
+        // ContactMatcher (v4.9.69): stylized contact names match the
+        // spoken plain name, and a close/weak match ASKS first
+        // instead of dialing a possibly wrong number.
         if (t.startsWith("call ")) {
             String name = src.substring(5).trim();
-            String number = findContactNumber(ctx, name);
-            if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
-            saveContext(ctx, "contact", name);
-            String dial = dialNumber(number);
-            if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                try {
-                    TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
-                    if (tm != null) {
-                        tm.placeCall(Uri.parse("tel:" + dial), null);
-                        reply.say(loc(lang, "Calling " + name + " (" + dial + ").", name + "-কে কল করছি (" + dial + ")।", name + " को कॉल कर रहा हूँ (" + dial + ")।"));
-                        return true;
-                    }
-                } catch (Exception ignored) {}
-            }
-            // No call permission - open the dialer with the number ready.
-            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dial));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
-            reply.say("Opening the dialer for " + name + ". Tap call to connect.");
+            resolveAndAct(ctx, "call", name, null, lang, reply);
             return true;
         }
 
@@ -1807,36 +1790,13 @@ public class CommandEngine {
             String rest = src.substring(src.indexOf(' ') + 1).trim();
             int sp = rest.indexOf(' ');
             if (sp < 0) {
-                // Name only ("whatsapp Maa", or a follow-up like
-                // "ওনাকে মেসেজ পাঠাও") - open that person's chat.
-                String name = rest.trim();
-                String number = findContactNumber(ctx, name);
-                if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
-                saveContext(ctx, "contact", name);
-                try {
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + number));
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    ctx.startActivity(i);
-                    reply.say("Opening WhatsApp to " + name + ".");
-                } catch (Exception e) {
-                    reply.say("Could not open WhatsApp.");
-                }
+                // Name only ("whatsapp Maa") - open that person's chat.
+                resolveAndAct(ctx, "whatsapp", rest.trim(), null, lang, reply);
                 return true;
             }
             String name = rest.substring(0, sp).trim();
             String message = rest.substring(sp + 1).trim();
-            saveContext(ctx, "contact", name);
-            String number = findContactNumber(ctx, name);
-            if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
-            try {
-                Intent i = new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://wa.me/" + number + "?text=" + URLEncoder.encode(message, "UTF-8")));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply.say("Opening WhatsApp to " + name + " with your message ready. Tap send.");
-            } catch (Exception e) {
-                reply.say("Could not open WhatsApp.");
-            }
+            resolveAndAct(ctx, "whatsapp", name, message, lang, reply);
             return true;
         }
 
@@ -1847,18 +1807,7 @@ public class CommandEngine {
             if (sp < 0) { reply.say("Tell me the name and the message, like: sms Rahul I am coming."); return true; }
             String name = rest.substring(0, sp).trim();
             String message = rest.substring(sp + 1).trim();
-            String number = findContactNumber(ctx, name);
-            if (number == null) { reply.say(loc(lang, "I could not find " + name + " in your contacts.", name + "-কে তোমার কন্ট্যাক্টে পেলাম না।", "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।")); return true; }
-            saveContext(ctx, "contact", name);
-            try {
-                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number));
-                i.putExtra("sms_body", message);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply.say("Opening SMS to " + name + ".");
-            } catch (Exception e) {
-                reply.say("Could not open SMS.");
-            }
+            resolveAndAct(ctx, "sms", name, message, lang, reply);
             return true;
         }
 
@@ -2437,103 +2386,7 @@ public class CommandEngine {
      * in contacts saved in English. Approximate by design - the fuzzy
      * stage in findContactNumber forgives the rest. */
     private static String transliterateIndic(String s) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case 'অ': case 'আ': out.append("a"); break;
-                case 'ই': case 'ঈ': case 'ি': case 'ী': out.append("i"); break;
-                case 'উ': case 'ঊ': case 'ু': case 'ূ': out.append("u"); break;
-                case 'ঋ': case 'ৃ': out.append("ri"); break;
-                case 'এ': case 'ে': out.append("e"); break;
-                case 'ঐ': case 'ৈ': out.append("oi"); break;
-                case 'ও': case 'ো': out.append("o"); break;
-                case 'ঔ': case 'ৌ': out.append("ou"); break;
-                case 'া': out.append("a"); break;
-                case 'ং': out.append("ng"); break;
-                case 'ঃ': out.append("h"); break;
-                case 'ক': out.append("k"); break;
-                case 'খ': out.append("kh"); break;
-                case 'গ': out.append("g"); break;
-                case 'ঘ': out.append("gh"); break;
-                case 'ঙ': out.append("ng"); break;
-                case 'চ': out.append("ch"); break;
-                case 'ছ': out.append("chh"); break;
-                case 'জ': out.append("j"); break;
-                case 'ঝ': out.append("jh"); break;
-                case 'ঞ': case 'ণ': case 'ন': out.append("n"); break;
-                case 'ট': out.append("t"); break;
-                case 'ঠ': out.append("th"); break;
-                case 'ড': out.append("d"); break;
-                case 'ঢ': out.append("dh"); break;
-                case 'ত': out.append("t"); break;
-                case 'থ': out.append("th"); break;
-                case 'দ': out.append("d"); break;
-                case 'ধ': out.append("dh"); break;
-                case 'প': out.append("p"); break;
-                case 'ফ': out.append("ph"); break;
-                case 'ব': out.append("b"); break;
-                case 'ভ': out.append("bh"); break;
-                case 'ম': out.append("m"); break;
-                case 'য': out.append("y"); break;
-                case 'র': case '\u09DC': out.append("r"); break;
-                case 'ল': out.append("l"); break;
-                case 'শ': case 'ষ': out.append("sh"); break;
-                case 'স': out.append("s"); break;
-                case 'হ': out.append("h"); break;
-                case '\u09DD': out.append("rh"); break;
-                case '\u09DF': out.append("y"); break;
-                case 'ৎ': out.append("t"); break;
-                case 'अ': case 'आ': out.append("a"); break;
-                case 'इ': case 'ई': case 'ि': case 'ी': out.append("i"); break;
-                case 'उ': case 'ऊ': case 'ु': case 'ू': out.append("u"); break;
-                case 'ऋ': case 'ृ': out.append("ri"); break;
-                case 'ए': case 'े': out.append("e"); break;
-                case 'ऐ': case 'ै': out.append("ai"); break;
-                case 'ओ': case 'ो': out.append("o"); break;
-                case 'औ': case 'ौ': out.append("au"); break;
-                case 'ा': out.append("a"); break;
-                case 'ं': out.append("ng"); break;
-                case 'ः': out.append("h"); break;
-                case 'क': out.append("k"); break;
-                case 'ख': out.append("kh"); break;
-                case 'ग': out.append("g"); break;
-                case 'घ': out.append("gh"); break;
-                case 'ङ': out.append("ng"); break;
-                case 'च': out.append("ch"); break;
-                case 'छ': out.append("chh"); break;
-                case 'ज': out.append("j"); break;
-                case 'झ': out.append("jh"); break;
-                case 'ञ': out.append("n"); break;
-                case 'ट': out.append("t"); break;
-                case 'ठ': out.append("th"); break;
-                case 'ड': out.append("d"); break;
-                case 'ढ': out.append("dh"); break;
-                case 'त': out.append("t"); break;
-                case 'थ': out.append("th"); break;
-                case 'द': out.append("d"); break;
-                case 'ध': out.append("dh"); break;
-                case 'प': out.append("p"); break;
-                case 'फ': out.append("ph"); break;
-                case 'ब': out.append("b"); break;
-                case 'भ': out.append("bh"); break;
-                case 'म': out.append("m"); break;
-                case 'य': out.append("y"); break;
-                case 'र': out.append("r"); break;
-                case 'ल': out.append("l"); break;
-                case 'श': case 'ष': out.append("sh"); break;
-                case 'स': out.append("s"); break;
-                case 'ह': out.append("h"); break;
-                case '\u095C': out.append("r"); break;
-                case '\u095D': out.append("rh"); break;
-                default:
-                    // Virama, nukta and chandrabindu are silent.
-                    if (c == '্' || c == '्' || c == 'ঁ' || c == 'ँ' || c == '়' || c == '़') break;
-                    out.append(c);
-                    break;
-            }
-        }
-        return out.toString();
+        return ContactMatcher.transliterateIndic(s);
     }
 
     /** Find a contact's phone number by name. Returns digits in international form, or null.
@@ -2600,49 +2453,296 @@ public class CommandEngine {
         return s == null ? "" : s.replaceAll("[^0-9]", "");
     }
 
+    /** Confident number for a name, or null. Used where asking is not
+     * possible (auto-reply sender matching): a close/weak match
+     * returns null rather than risking the wrong person. Stylized
+     * contact names match via ContactMatcher normalization. */
     public static String findContactNumber(Context ctx, String name) {
         try {
-            ContentResolver cr = ctx.getContentResolver();
-            String num = queryContactNumber(cr, "%" + name + "%");
-            if (num != null) return num;
-            String latin = transliterateIndic(name).trim();
-            if (!latin.isEmpty() && !latin.equalsIgnoreCase(name)) {
-                num = queryContactNumber(cr, "%" + latin + "%");
-                if (num != null) return num;
+            ContactMatcher.Result r = ContactMatcher.pick(allContacts(ctx), name);
+            if (r.status == ContactMatcher.CONFIDENT) {
+                return normalizePhone(r.candidates.get(0).number);
             }
-            Cursor c = cr.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null);
-            if (c == null) return null;
-            String best = null;
-            int bestDist = 3;
-            String target = latin.toLowerCase(Locale.ENGLISH);
-            while (c.moveToNext()) {
-                String disp = c.getString(0);
-                String n = c.getString(1);
-                if (disp == null || n == null || n.isEmpty()) continue;
-                String first = disp.toLowerCase(Locale.ENGLISH).split("\\s+")[0];
-                int d = levenshtein(target, first);
-                if (d < bestDist) { bestDist = d; best = n; }
-            }
-            c.close();
-            if (best == null) return null;
-            return normalizePhone(best);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static String lastDigits(String number) {
+        String d = digitsOnly(number);
+        return d.length() > 4 ? d.substring(d.length() - 4) : d;
+    }
+
+    /** Resolve a spoken name for call / WhatsApp / SMS (v4.9.69).
+     * Confident match acts at once; close or weak matches ASK first
+     * (pending choice, answered by the next utterance) so a stylized
+     * or similar name never silently dials the wrong number. */
+    private static void resolveAndAct(Context ctx, String action, String name,
+                                      String message, int lang, Reply reply) {
+        ContactMatcher.Result r;
+        try {
+            r = ContactMatcher.pick(allContacts(ctx), name);
         } catch (Exception e) {
-            return null;
+            r = null;
+        }
+        if (r == null || r.status == ContactMatcher.NONE) {
+            reply.say(loc(lang, "I could not find " + name + " in your contacts.",
+                    name + "-কে তোমার কন্ট্যাক্টে পেলাম না।",
+                    "मुझे " + name + " तुम्हारे कॉन्टैक्ट में नहीं मिला।"));
+            return;
+        }
+        if (r.status == ContactMatcher.CONFIDENT) {
+            executeContactAction(ctx, action, r.candidates.get(0), message, lang, reply);
+            return;
+        }
+        // Ambiguous: remember the choices and ask.
+        StringBuilder enc = new StringBuilder();
+        for (ContactMatcher.Candidate c : r.candidates) {
+            if (enc.length() > 0) enc.append('\u001e');
+            enc.append(c.displayName).append('\u001f').append(c.number);
+        }
+        ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                .putString("pending_action", action)
+                .putString("pending_message", message == null ? "" : message)
+                .putBoolean("pending_has_message", message != null)
+                .putString("pending_candidates", enc.toString())
+                .putLong("pending_time", System.currentTimeMillis())
+                .apply();
+        String verbBn = "call".equals(action) ? "কল" : "sms".equals(action) ? "SMS" : "WhatsApp";
+        if (r.candidates.size() == 1) {
+            ContactMatcher.Candidate c = r.candidates.get(0);
+            String who = ContactMatcher.spokenName(c.displayName);
+            reply.say(loc(lang,
+                    "Should I " + ("call".equals(action) ? "call " : "message ") + who
+                            + "? The number ends with " + lastDigits(c.number)
+                            + ". Say yes and I will do it.",
+                    who + "-কে " + verbBn + " করবো? নম্বরের শেষে " + lastDigits(c.number)
+                            + "। হ্যাঁ বললেই করবো।",
+                    "क्या मैं " + who + " को " + ("call".equals(action) ? "कॉल" : "मैसेज")
+                            + " करूँ? नंबर के आखिर में " + lastDigits(c.number)
+                            + " है। हाँ बोलो तो कर दूँगा।"));
+        } else {
+            StringBuilder bn = new StringBuilder("কাকে " + verbBn + " করবো — ");
+            StringBuilder en = new StringBuilder("Who should I "
+                    + ("call".equals(action) ? "call" : "message") + " - ");
+            StringBuilder hi = new StringBuilder("किसको "
+                    + ("call".equals(action) ? "कॉल" : "मैसेज") + " करूँ — ");
+            for (int i = 0; i < r.candidates.size(); i++) {
+                ContactMatcher.Candidate c = r.candidates.get(i);
+                String who = ContactMatcher.spokenName(c.displayName);
+                String sep = i == 0 ? "" : ", ";
+                String orBn = i == r.candidates.size() - 1 && i > 0 ? "নাকি " : "";
+                String orEn = i == r.candidates.size() - 1 && i > 0 ? "or " : "";
+                bn.append(sep).append(orBn).append(who)
+                        .append(" (শেষে ").append(lastDigits(c.number)).append(")");
+                en.append(sep).append(orEn).append(who)
+                        .append(" (ends ").append(lastDigits(c.number)).append(")");
+                hi.append(sep).append(who)
+                        .append(" (आखिर में ").append(lastDigits(c.number)).append(")");
+            }
+            bn.append("? নামটা বলো।");
+            en.append("? Say the name.");
+            hi.append("? नाम बोलो।");
+            reply.say(loc(lang, en.toString(), bn.toString(), hi.toString()));
         }
     }
 
-    private static String queryContactNumber(ContentResolver cr, String like) {
-        Cursor c = cr.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER},
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-                new String[]{like}, null);
-        if (c == null) return null;
-        String out = null;
-        if (c.moveToFirst()) out = c.getString(0);
-        c.close();
-        return out != null ? normalizePhone(out) : null;
+    /** Do the call / WhatsApp / SMS for a chosen contact. The SIM
+     * call path: TelecomManager.placeCall, dialer fallback. There is
+     * no WhatsApp voice-call-by-name path in the app - WhatsApp here
+     * opens the chat (message ready, never auto-sent). */
+    private static void executeContactAction(Context ctx, String action,
+            ContactMatcher.Candidate cand, String message, int lang, Reply reply) {
+        String who = ContactMatcher.spokenName(cand.displayName);
+        saveContext(ctx, "contact", who);
+        String number = normalizePhone(cand.number);
+        if ("call".equals(action)) {
+            String dial = dialNumber(number);
+            if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE)
+                    == PackageManager.PERMISSION_GRANTED) {
+                try {
+                    TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+                    if (tm != null) {
+                        tm.placeCall(Uri.parse("tel:" + dial), null);
+                        reply.say(loc(lang, "Calling " + who + " (" + dial + ").",
+                                who + "-কে কল করছি (" + dial + ")।",
+                                who + " को कॉल कर रहा हूँ (" + dial + ")।"));
+                        return;
+                    }
+                } catch (Exception ignored) {}
+            }
+            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dial));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply.say(loc(lang, "Opening the dialer for " + who + ". Tap call to connect.",
+                    who + "-এর নম্বর ডায়ালারে খুলছি। কল বাটনে চাপ দাও।",
+                    who + " का नंबर डायलर में खोल रहा हूँ। कॉल दबाओ।"));
+            return;
+        }
+        if ("sms".equals(action)) {
+            try {
+                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number));
+                if (message != null) i.putExtra("sms_body", message);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply.say(loc(lang, "Opening SMS to " + who + ".",
+                        who + "-কে SMS খুলছি।", who + " को SMS खोल रहा हूँ।"));
+            } catch (Exception e) {
+                reply.say(loc(lang, "Could not open SMS.", "SMS খুলতে পারলাম না।",
+                        "SMS नहीं खोल पाया।"));
+            }
+            return;
+        }
+        // WhatsApp chat open (message ready if given, never auto-sent).
+        try {
+            String url = "https://wa.me/" + number
+                    + (message != null && !message.isEmpty()
+                            ? "?text=" + URLEncoder.encode(message, "UTF-8") : "");
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply.say(loc(lang,
+                    message != null && !message.isEmpty()
+                            ? "Opening WhatsApp to " + who + " with your message ready. Tap send."
+                            : "Opening WhatsApp to " + who + ".",
+                    who + "-এর WhatsApp খুলছি।",
+                    who + " का WhatsApp खोल रहा हूँ।"));
+        } catch (Exception e) {
+            reply.say(loc(lang, "Could not open WhatsApp.", "WhatsApp খুলতে পারলাম না।",
+                    "WhatsApp नहीं खोल पाया।"));
+        }
+    }
+
+    private static void clearPendingContact(Context ctx) {
+        ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                .remove("pending_action").remove("pending_message")
+                .remove("pending_has_message").remove("pending_candidates")
+                .remove("pending_time").apply();
+    }
+
+    /** Answer to a pending "which contact?" question. Returns true if
+     * the utterance was consumed as the answer (or a re-ask). */
+    private static boolean handlePendingContact(Context ctx, String text, String t,
+                                                int lang, Reply reply) {
+        SharedPreferences cp = ctx.getSharedPreferences("context", Context.MODE_PRIVATE);
+        String action = cp.getString("pending_action", "");
+        if (action.isEmpty()) return false;
+        if (System.currentTimeMillis() - cp.getLong("pending_time", 0) > 120000) {
+            clearPendingContact(ctx);
+            return false;
+        }
+        List<ContactMatcher.Candidate> cands = new ArrayList<>();
+        for (String part : cp.getString("pending_candidates", "").split("\u001e")) {
+            String[] f = part.split("\u001f", -1);
+            if (f.length == 2) cands.add(new ContactMatcher.Candidate(f[0], f[1], 0));
+        }
+        if (cands.isEmpty()) { clearPendingContact(ctx); return false; }
+        String message = cp.getBoolean("pending_has_message", false)
+                ? cp.getString("pending_message", "") : null;
+        String low = text.toLowerCase(Locale.ENGLISH).trim()
+                .replaceAll("[?!।,.]+$", "").trim();
+
+        String[] noWords = {"না", "na", "no", "থাক", "বাদ দাও", "বাদ", "nahi",
+                "नहीं", "cancel", "থামো", "রেখে দাও"};
+        for (String w : noWords) {
+            if (low.equals(w)) {
+                clearPendingContact(ctx);
+                reply.say(loc(lang, "Okay, cancelled.", "ঠিক আছে, বাদ দিলাম।",
+                        "ठीक है, रहने दिया।"));
+                return true;
+            }
+        }
+        ContactMatcher.Candidate chosen = null;
+        // Ordinal answer: প্রথমটা / second / 2 ...
+        String[][] ordinals = {
+                {"প্রথম", "প্রথমটা", "first", "pehla", "पहला", "এক নম্বর", "1"},
+                {"দ্বিতীয়", "দ্বিতীয়টা", "second", "dusra", "दूसरा", "দুই নম্বর", "2"},
+                {"তৃতীয়", "তৃতীয়টা", "third", "teesra", "तीसरा", "তিন নম্বর", "3"}};
+        for (int i = 0; i < ordinals.length && i < cands.size() && chosen == null; i++) {
+            for (String w : ordinals[i]) {
+                if (low.equals(w) || low.startsWith(w + " ")) { chosen = cands.get(i); break; }
+            }
+        }
+        // Name answer: strip command/filler words, then match the
+        // candidates with the same matcher (stylized-safe).
+        if (chosen == null) {
+            String cleaned = cleanAnswerName(text);
+            if (!cleaned.isEmpty()) {
+                int best = 0;
+                ContactMatcher.Candidate bestC = null;
+                boolean tie = false;
+                for (ContactMatcher.Candidate c : cands) {
+                    int sc = ContactMatcher.score(cleaned, c.displayName);
+                    if (sc > best) { best = sc; bestC = c; tie = false; }
+                    else if (sc == best && sc > 0) tie = true;
+                }
+                if (bestC != null && best >= 85 && !tie) chosen = bestC;
+            }
+        }
+        // Last-digits answer: "1234" / "শেষে 1234".
+        if (chosen == null) {
+            String digits = digitsOnly(low);
+            if (digits.length() >= 3) {
+                for (ContactMatcher.Candidate c : cands) {
+                    if (digitsOnly(c.number).endsWith(digits)) {
+                        if (chosen != null) { chosen = null; break; }
+                        chosen = c;
+                    }
+                }
+            }
+        }
+        // Yes answer: only unambiguous when one candidate was asked.
+        if (chosen == null) {
+            String[] yesWords = {"হ্যাঁ", "হা", "ha", "han", "haan", "yes", "ঠিক আছে",
+                    "করো", "karo", "ok", "okay", "আচ্ছা", "हाँ", "हां", "जी हाँ", "হুম"};
+            boolean yes = false;
+            for (String w : yesWords) if (low.equals(w) || low.startsWith(w + " ")) yes = true;
+            if (yes) {
+                if (cands.size() == 1) {
+                    chosen = cands.get(0);
+                } else {
+                    reply.say(loc(lang, "Which one? Say the name.",
+                            "কোনজন? নামটা বলো।", "कौन सा? नाम बोलो।"));
+                    return true;
+                }
+            }
+        }
+        if (chosen != null) {
+            clearPendingContact(ctx);
+            executeContactAction(ctx, action, chosen, message, lang, reply);
+            return true;
+        }
+        // A fresh command cancels the question and runs normally.
+        if (t.startsWith("call ") || t.startsWith("open ") || t.startsWith("whatsapp ")
+                || t.startsWith("message ") || t.startsWith("sms ") || t.startsWith("search ")
+                || t.startsWith("play ") || t.startsWith("read screen")
+                || t.contains("flashlight") || t.contains("weather")) {
+            clearPendingContact(ctx);
+            return false;
+        }
+        if (low.split("\\s+").length <= 4) {
+            reply.say(loc(lang, "I did not get that. Say the name, or say no to cancel.",
+                    "বুঝলাম না। নামটা বলো, নাহলে 'না' বললেই বাদ দেবো।",
+                    "समझा नहीं। नाम बोलो, या 'नहीं' बोलो तो रहने दूँगा।"));
+            return true;
+        }
+        clearPendingContact(ctx);
+        return false;
+    }
+
+    /** "হ্যাঁ রহিমকে কল করো" -> "রহিম" for candidate matching. */
+    private static String cleanAnswerName(String text) {
+        String n = ContactMatcher.normalizeName(text);
+        StringBuilder sb = new StringBuilder();
+        for (String w : n.split(" ")) {
+            if (w.equals("কল") || w.equals("করো") || w.equals("call") || w.equals("koro")
+                    || w.equals("karo") || w.equals("হ্যাঁ") || w.equals("হা")
+                    || w.equals("yes") || w.equals("ha") || w.equals("whatsapp")
+                    || w.equals("মেসেজ") || w.equals("কে") || w.equals("ke")
+                    || w.equals("को") || w.equals("हाँ")) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(w);
+        }
+        return ContactMatcher.normalizeName(sb.toString());
     }
 
     /** A tel: URI needs the leading "+" for an international number.
