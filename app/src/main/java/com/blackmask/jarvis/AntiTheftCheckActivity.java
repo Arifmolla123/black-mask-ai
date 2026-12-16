@@ -4,12 +4,14 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.ContactsContract;
@@ -148,6 +150,21 @@ public class AntiTheftCheckActivity extends Activity {
                     } catch (Exception ignored) {}
                 });
 
+        // 5b. Autostart (v4.9.55, OEM phones only): Oppo/ColorOS and
+        // friends kill background services unless the app is allowed to
+        // auto-start - the battery row above is not enough there. There
+        // is no reliable way to read the autostart state, so this row
+        // always shows its button on those brands.
+        if (isOemBrand()) {
+            String brand = brandName();
+            addActionRow(t("Autostart (" + brand + ")", "অটোস্টার্ট (" + brand + ")", "ऑटोस्टार्ट (" + brand + ")"),
+                    t(brand + " kills background apps unless autostart is on. Open the list, find Black Mask AI and switch it on - together with the battery row above.",
+                            brand + " ব্যাকগ্রাউন্ড অ্যাপ মেরে ফেলে, অটোস্টার্ট চালু না থাকলে অ্যান্টি-থেফট চুপ হয়ে যাবে। তালিকা খুলে Black Mask AI খুঁজে চালু করো - উপরের ব্যাটারি সারিটার সাথেই।",
+                            brand + " बैकग्राउंड ऐप्स को मार देता है, ऑटोस्टार्ट चालू न हो तो एंटी-थेफ्ट चुप हो जाएगा। सूची खोलकर Black Mask AI खोजकर चालू करें - ऊपर वाली बैटरी पंक्ति के साथ।"),
+                    t("Open autostart list", "অটোস্টার্ট তালিকা খোলো", "ऑटोस्टार्ट सूची खोलें"),
+                    v -> openAutostartSettings());
+        }
+
         // 6. SMS permission.
         boolean smsOk = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
                 && checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -194,6 +211,109 @@ public class AntiTheftCheckActivity extends Activity {
                 true,
                 null,
                 null);
+    }
+
+    /** Brands whose skins kill background services aggressively
+     * (v4.9.55): they need the autostart row above. */
+    private static boolean isOemBrand() {
+        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ENGLISH);
+        for (String b : new String[]{"oppo", "realme", "oneplus", "vivo", "iqoo",
+                "xiaomi", "redmi", "poco", "samsung", "huawei", "honor", "asus"}) {
+            if (m.contains(b)) return true;
+        }
+        return false;
+    }
+
+    /** "oppo" -> "Oppo" for the row title. */
+    private static String brandName() {
+        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        if (m.isEmpty()) return "OEM";
+        return Character.toUpperCase(m.charAt(0)) + m.substring(1);
+    }
+
+    /** Open the OEM autostart list (v4.9.55). Each skin hides it in a
+     * different activity; try the known ones for this brand, then any
+     * known one, then fall back to this app's details page where the
+     * battery/autostart switches also live on many phones. */
+    private void openAutostartSettings() {
+        String[][] known = {
+                // Oppo / Realme / OnePlus (ColorOS)
+                {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+                {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+                {"com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"},
+                // Xiaomi / Redmi / Poco
+                {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                // Vivo / iQOO
+                {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+                // Huawei / Honor
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+                // Samsung (Device care battery list)
+                {"com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"},
+                // Asus
+                {"com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"},
+        };
+        for (String[] c : known) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(c[0], c[1]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
+        // Fallback: this app's details page.
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
+    /** A row whose state cannot be read automatically (autostart):
+     * neutral warning line, button always shown. */
+    private void addActionRow(String title, String hint, String buttonLabel, View.OnClickListener fix) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, 0, 0, 28);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(15);
+        tv.setTextColor(Color.parseColor("#E8ECF1"));
+        row.addView(tv);
+
+        TextView st = new TextView(this);
+        st.setText(t("⚠ Check it yourself - the app cannot read this switch",
+                "⚠ নিজে দেখে নাও - এই সুইচটা অ্যাপ পড়তে পারে না",
+                "⚠ खुद देख लें - यह स्विच ऐप नहीं पढ़ सकता"));
+        st.setTextSize(13);
+        st.setTextColor(Color.parseColor("#F5A623"));
+        st.setPadding(0, 4, 0, 0);
+        row.addView(st);
+
+        if (hint != null && !hint.isEmpty()) {
+            TextView h = new TextView(this);
+            h.setText(hint);
+            h.setTextSize(12);
+            h.setTextColor(Color.parseColor("#9AA5B1"));
+            h.setPadding(0, 4, 0, 0);
+            row.addView(h);
+        }
+
+        Button b = new Button(this);
+        b.setText(buttonLabel);
+        b.setBackgroundResource(R.drawable.btn_dark);
+        b.setTextColor(Color.parseColor("#FF2A3C"));
+        b.setOnClickListener(fix);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 10;
+        b.setLayoutParams(lp);
+        row.addView(b);
+        list.addView(row);
     }
 
     private void addRow(String title, String hint, boolean ok, String fixLabel, View.OnClickListener fix) {

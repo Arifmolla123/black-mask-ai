@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.54</string>
+    <string name="footer">Black Mask AI  •  v4.9.55</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -292,6 +292,9 @@
     <string name="autoreply_check_cap">Skipped: 4 replies already sent in 30 minutes</string>
     <string name="autoreply_check_dedupe">Skipped: same message again</string>
     <string name="autoreply_check_no_button">Skipped: the notification had no reply button</string>
+    <string name="autoreply_check_summary">Skipped: summary notification, not a message</string>
+    <string name="autoreply_check_echo">Skipped: that was my own reply coming back</string>
+    <string name="autoreply_check_gap">Skipped: replied to this sender just now</string>
     <string name="autoreply_check_replied">Replied to %1$s</string>
     <string name="autoreply_status_on">Auto-reply is ON</string>
     <string name="autoreply_status_off">Auto-reply is OFF</string>

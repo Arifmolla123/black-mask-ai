@@ -5,7 +5,9 @@ import android.app.RemoteInput;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
@@ -52,6 +54,15 @@ import java.util.Set;
  *   notifications too), and it stays quiet while the owner is online
  *   in a chat app himself (the accessibility service remembers when a
  *   chat app was last on screen - needs auto-tap on).
+ * - v4.9.55 duplicate fix: summary notifications are ignored, the
+ *   reply slot is reserved atomically before the AI call (parallel
+ *   threads used to all reply to one message), MessagingStyle
+ *   timestamps and a text hash dedupe re-posts, our own last reply
+ *   is recognised as an echo, and replies to one sender keep a 15s
+ *   gap. Photo/sticker/gif/video/voice messages are detected; a
+ *   notification picture + saved Gemini key is actually seen by the
+ *   AI, other media is acknowledged without pretending. Emoji reach
+ *   the AI and it may answer with fitting emoji.
  * - Group messages are skipped unless group replies are on and the
  *   group is picked. If the AI cannot be reached, the fixed away-line
  *   (or the owner's own reply text) is sent instead, in the sender's
@@ -82,6 +93,18 @@ public class BlackMaskNotificationService extends NotificationListenerService {
     private static final long DEDUPE_MS = 60 * 1000;
     /** The owner was in a chat app this recently: he is online himself. */
     private static final long ONLINE_MS = 30 * 1000;
+    /** Minimum gap between two replies to the same sender (v4.9.55). */
+    private static final long REPLY_GAP_MS = 15 * 1000;
+    /** Longest a reply thread waits out the gap before giving up. */
+    private static final long GAP_WAIT_MAX_MS = 75 * 1000;
+
+    /** Guards the per-sender counter/dedupe state (v4.9.55). Every
+     * notification spawns its own thread, and the old code read the
+     * count, then wrote it back only AFTER the slow AI call - so 3-4
+     * parallel threads all saw count 0 and all replied to one message
+     * (and the 4-per-30-min cap burst to 11+ once). Now a reply slot
+     * is reserved atomically under this lock BEFORE the AI is asked. */
+    private static final Object REPLY_LOCK = new Object();
 
     /** Cached contact names/numbers for the contact filter (10 min). */
     private static Set<String> cachedNames = null;
@@ -250,11 +273,17 @@ public class BlackMaskNotificationService extends NotificationListenerService {
     }
 
     /** One automatic reply to a direct message. See the class comment
-     * for the full rules. */
+     * for the full rules. v4.9.55: the reply slot is RESERVED under
+     * REPLY_LOCK before the AI is asked, so parallel notification
+     * threads can no longer all reply to one message or race past the
+     * 4-per-30-min cap. */
     private void autoReply(Notification n, SharedPreferences p,
             String pkg, String sender, String msg) {
         try {
-            if (msg.contains("Black Mask AI")) return; // our own echo
+            // Summary notifications ("5 messages from 2 chats") are not
+            // a message - never answer them (v4.9.55).
+            if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) { noteCheck(p, "summary"); return; }
+            if (msg.contains("Black Mask AI")) { noteCheck(p, "echo"); return; } // our own echo
             if (!inSchedule(p)) { noteCheck(p, "schedule"); return; }
             CharSequence conv = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
             boolean isGroup = conv != null;
@@ -284,19 +313,6 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                     if (!isSel && !(isUnknown && unknownOn)) { noteCheck(p, "not-selected"); return; }
                 }
             }
-            String key = "autoreply_" + (pkg + "|" + (isGroup ? "g|" + normalizeGroupName(groupName) : sender)).hashCode();
-            long now = System.currentTimeMillis();
-            long windowStart = p.getLong(key + "_window", 0);
-            int count = p.getInt(key + "_count", 0);
-            if (now - windowStart >= REPLY_COOLDOWN_MS) {
-                windowStart = now;
-                count = 0;
-            }
-            if (count >= MAX_REPLIES_PER_WINDOW) { noteCheck(p, "cap"); return; }
-            // Same words within a minute: a re-posted notification (or
-            // the owner's own sent message), not a new message.
-            if (msg.equals(p.getString(key + "_lastmsg", ""))
-                    && now - p.getLong(key + "_lastat", 0) < DEDUPE_MS) { noteCheck(p, "dedupe"); return; }
             // Group messages arrive as "SenderName: message".
             String body = msg;
             if (isGroup) {
@@ -304,43 +320,281 @@ public class BlackMaskNotificationService extends NotificationListenerService {
                 if (colon > 0) body = msg.substring(colon + 2).trim();
                 if (body.isEmpty()) body = msg;
             }
+            // Photo / sticker / emoji handling (v4.9.55).
+            MediaInfo media = mediaInfo(n, body);
             int lang = detectReplyLang(body);
+            if (lang == 0 && media.kind != null && !hasBnHiScript(body)
+                    && normalizeText(body).split(" ").length <= 4) {
+                // A bare "📷 Photo" label says nothing about the
+                // sender's language - use the owner's chosen language.
+                lang = CommandEngine.getPreferredLang(this);
+            } else if (lang == 0 && !hasAnyLetter(body)) {
+                // Emoji-only message: same fallback.
+                lang = CommandEngine.getPreferredLang(this);
+            }
+            String key = "autoreply_" + (pkg + "|" + (isGroup ? "g|" + normalizeGroupName(groupName) : sender)).hashCode();
+            int hash = (normalizeText(msg) + "|" + (media.kind == null ? "" : media.kind)).hashCode();
+
+            // Reserve one reply slot atomically. Waits out the 15s gap
+            // (outside the lock) instead of dropping a genuine second
+            // message, then re-checks every guard.
+            int countAtReserve = 0;
+            long prevReplyAt = 0;
+            long waitDeadline = System.currentTimeMillis() + GAP_WAIT_MAX_MS;
+            while (true) {
+                long waitMs = 0;
+                synchronized (REPLY_LOCK) {
+                    long now = System.currentTimeMillis();
+                    // Our own last reply coming back as a notification.
+                    String lastReply = p.getString(key + "_lastreply", "");
+                    if (!lastReply.isEmpty()
+                            && normalizeText(msg).equals(normalizeText(lastReply))) {
+                        noteCheck(p, "echo");
+                        return;
+                    }
+                    long storedMsgTime = p.getLong(key + "_lastmsgtime", 0);
+                    boolean sameHash = hash == p.getInt(key + "_hash", 0)
+                            && !p.getString(key + "_lastmsg", "").isEmpty();
+                    // MessagingStyle timestamp: a re-post carries the
+                    // same (or older) timestamp as the message already
+                    // answered - not a new message.
+                    if (media.msgTime > 0 && storedMsgTime > 0
+                            && (media.msgTime < storedMsgTime
+                            || (media.msgTime == storedMsgTime && sameHash))) {
+                        noteCheck(p, "dedupe");
+                        return;
+                    }
+                    // Same words within a minute: a re-posted
+                    // notification (or the owner's own sent message).
+                    // A genuinely newer message timestamp overrides it.
+                    if (sameHash && now - p.getLong(key + "_lastat", 0) < DEDUPE_MS
+                            && !(media.msgTime > storedMsgTime && media.msgTime > 0)) {
+                        noteCheck(p, "dedupe");
+                        return;
+                    }
+                    long windowStart = p.getLong(key + "_window", 0);
+                    int count = p.getInt(key + "_count", 0);
+                    if (now - windowStart >= REPLY_COOLDOWN_MS) {
+                        windowStart = now;
+                        count = 0;
+                    }
+                    if (count >= MAX_REPLIES_PER_WINDOW) { noteCheck(p, "cap"); return; }
+                    prevReplyAt = p.getLong(key + "_lastreplyat", 0);
+                    long gapWait = prevReplyAt + REPLY_GAP_MS - now;
+                    if (gapWait > 0 && now < waitDeadline) {
+                        waitMs = gapWait;
+                    } else if (gapWait > 0) {
+                        noteCheck(p, "gap");
+                        return;
+                    } else {
+                        // Reserve NOW, before the slow AI call.
+                        countAtReserve = count;
+                        p.edit().putLong(key + "_window", windowStart)
+                                .putInt(key + "_count", count + 1)
+                                .putString(key + "_lastmsg", msg)
+                                .putInt(key + "_hash", hash)
+                                .putLong(key + "_lastat", now)
+                                .putLong(key + "_lastreplyat", now)
+                                .putLong(key + "_lastmsgtime",
+                                        Math.max(storedMsgTime, media.msgTime))
+                                .apply();
+                    }
+                }
+                if (waitMs <= 0) break;
+                try { Thread.sleep(Math.min(waitMs, 5000)); } catch (Exception ignored) {}
+            }
+
             String custom = customReplyForLang(p, lang);
             boolean useCustom = p.getBoolean("autoreply_custom_use", false) && !custom.isEmpty();
             String reply;
-            String qa = qaReply(p, body);
+            String qa = media.kind == null ? qaReply(p, body) : null;
             if (qa != null) {
                 reply = qa; // the owner's own answer for this question
-            } else if (isWhoAreYou(body)) {
+            } else if (media.kind == null && isWhoAreYou(body)) {
                 reply = WHO_TEXT[lang];
-            } else if (count >= MAX_REPLIES_PER_WINDOW - 1) {
+            } else if (countAtReserve >= MAX_REPLIES_PER_WINDOW - 1) {
                 reply = CLOSING_TEXT[lang]; // 4th reply: close the chat
             } else if (useCustom) {
                 reply = custom;
             } else {
-                reply = smartReply(body, lang);
+                reply = smartReply(body, lang, media);
                 if (reply == null) reply = custom.isEmpty() ? AWAY_TEXT[lang] : custom;
             }
-            if (!sendReply(n, reply)) { noteCheck(p, "no-button"); return; }
+            // The owner may have come online while we waited / asked
+            // the AI: stay quiet and give the slot back.
+            long chatFg2 = p.getLong("chat_fg_time", 0);
+            if (System.currentTimeMillis() - chatFg2 < ONLINE_MS) {
+                rollbackSlot(p, key, prevReplyAt);
+                noteCheck(p, "online:" + p.getString("chat_fg_pkg", "com.whatsapp") + ":" + chatFg2);
+                return;
+            }
+            if (!sendReply(n, reply)) {
+                rollbackSlot(p, key, prevReplyAt);
+                noteCheck(p, "no-button");
+                return;
+            }
+            synchronized (REPLY_LOCK) {
+                p.edit().putString(key + "_lastreply", reply).apply();
+            }
             noteCheck(p, "replied:" + sender);
-            p.edit().putLong(key + "_window", windowStart)
-                    .putInt(key + "_count", count + 1)
-                    .putString(key + "_lastmsg", msg)
-                    .putLong(key + "_lastat", now).apply();
         } catch (Exception ignored) {}
     }
 
+    /** Give a reserved reply slot back (no reply button, or the owner
+     * came online): the cap counts replies actually sent. */
+    private static void rollbackSlot(SharedPreferences p, String key, long prevReplyAt) {
+        synchronized (REPLY_LOCK) {
+            int count = p.getInt(key + "_count", 0);
+            p.edit().putInt(key + "_count", Math.max(0, count - 1))
+                    .putLong(key + "_lastreplyat", prevReplyAt)
+                    .apply();
+        }
+    }
+
+    private static boolean hasBnHiScript(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= '\u0980' && c <= '\u09FF') || (c >= '\u0900' && c <= '\u097F')) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasAnyLetter(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isLetter(s.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    /** What media (if any) this message carries (v4.9.55). */
+    private static class MediaInfo {
+        String kind;      // photo/sticker/gif/video/voice/audio/document/location, or null
+        Bitmap bitmap;    // notification picture, when the app included one
+        long msgTime;     // MessagingStyle timestamp of the latest message, or 0
+    }
+
+    /** Detect a photo/sticker/gif/video/voice message from the
+     * notification: MessagingStyle mime type first, then the text
+     * label WhatsApp/Telegram/Messenger show ("📷 Photo", "Sticker",
+     * "sent a photo"...), in English, Bengali and Hindi. Also picks up
+     * the BigPictureStyle bitmap and the latest message timestamp. */
+    private static MediaInfo mediaInfo(Notification n, String body) {
+        MediaInfo mi = new MediaInfo();
+        try {
+            Bundle ex = n.extras;
+            Object pic = ex.get(Notification.EXTRA_PICTURE);
+            if (pic instanceof Bitmap) mi.bitmap = (Bitmap) pic;
+            Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs != null && msgs.length > 0) {
+                Object last = msgs[msgs.length - 1];
+                if (last instanceof Bundle) {
+                    Bundle b = (Bundle) last;
+                    mi.msgTime = b.getLong("timestamp", 0);
+                    String mime = b.getString("type");
+                    if (mime != null) {
+                        String m = mime.toLowerCase(Locale.ENGLISH);
+                        if (m.equals("image/webp")) mi.kind = "sticker";
+                        else if (m.startsWith("image/")) mi.kind = "photo";
+                        else if (m.startsWith("video/")) mi.kind = "video";
+                        else if (m.startsWith("audio/")) mi.kind = "voice";
+                        else if (m.startsWith("application/")) mi.kind = "document";
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        if (mi.kind == null) mi.kind = mediaKindFromText(body);
+        if (mi.kind == null && mi.bitmap != null) mi.kind = "photo";
+        return mi;
+    }
+
+    /** Media kind from the notification text label, or null for a
+     * plain text message. Anchored to label shapes so an ordinary
+     * sentence containing the word "photo" is not misread. */
+    private static String mediaKindFromText(String body) {
+        if (body == null) return null;
+        String s = body.trim();
+        String low = s.toLowerCase(Locale.ENGLISH);
+        // Messenger style: "sent a photo." / "sent a sticker." ...
+        if (low.contains("sent a sticker")) return "sticker";
+        if (low.contains("sent a photo") || low.contains("sent an image")) return "photo";
+        if (low.contains("sent a gif")) return "gif";
+        if (low.contains("sent a video")) return "video";
+        if (low.contains("sent a voice")) return "voice";
+        if (low.contains("sent a location")) return "location";
+        if (low.contains("sent an attachment") || low.contains("sent a file")) return "document";
+        // Emoji-led labels: "📷 Photo", "🎥 Video", "🎤 Voice message"...
+        if (s.startsWith("📷") || s.startsWith("📸") || s.startsWith("🖼")) return "photo";
+        if (s.startsWith("🎥") || s.startsWith("📹") || s.startsWith("🎬")) return "video";
+        if (s.startsWith("🎤")) return "voice";
+        if (s.startsWith("🎵") || s.startsWith("🎧") || s.startsWith("🎶")) return "audio";
+        if (s.startsWith("📄") || s.startsWith("📎") || s.startsWith("📁")) return "document";
+        if (s.startsWith("📍")) return "location";
+        if (s.startsWith("🎞")) return "gif";
+        // Bare labels (Telegram / WhatsApp without emoji), en/bn/hi.
+        String[][] labels = {
+                {"sticker", "স্টিকার", "स्टिकर"},
+                {"photo", "ছবি", "फ़ोटो", "फोटो"},
+                {"gif", "জিফ"},
+                {"voice message", "ভয়েস মেসেজ", "वॉइस मैसेज", "वॉयस मैसेज"},
+                {"video message", "video", "ভিডিও", "वीडियो"},
+                {"audio", "অডিও", "ऑडियो"},
+                {"document", "ডকুমেন্ট", "दस्तावेज़", "दस्तावेज"},
+                {"location", "লোকেশন", "लोकेशन"},
+        };
+        String[] kinds = {"sticker", "photo", "gif", "voice", "video", "audio", "document", "location"};
+        for (int i = 0; i < labels.length; i++) {
+            for (String label : labels[i]) {
+                if (low.equals(label) || low.startsWith(label + " ")
+                        || low.startsWith(label + "•") || low.startsWith(label + "(")
+                        || low.startsWith(label + ":")) {
+                    return kinds[i];
+                }
+            }
+        }
+        return null;
+    }
+
     /** Answer on the topic of the message, in the sender's language.
-     * Returns null when the AI cannot be reached. */
-    private String smartReply(String msg, int lang) {
+     * Emoji are passed through and explained to the AI; a photo with a
+     * notification picture + a saved Gemini key is actually SEEN
+     * (v4.9.55); other media is acknowledged without pretending to
+     * see/hear it. Returns null when the AI cannot be reached. */
+    private String smartReply(String msg, int lang, MediaInfo media) {
         try {
             String langName = lang == 1 ? "Bengali" : lang == 2 ? "Hindi" : "English";
             String script = lang == 1 ? "Bengali script" : lang == 2 ? "Devanagari script" : "English";
-            String prompt = "You are Black Mask AI, replying to a chat message for your owner, who is not online right now. "
-                    + "Reply briefly, in 1-2 short lines, in " + langName + " (" + script + ") - the same language as the message below. "
-                    + "Answer on the topic of the message. Do not pretend to be the owner. Do not make promises for the owner. Do not ask for personal details. "
-                    + "Message: \"" + msg + "\"";
-            String out = CommandEngine.aiChatReply(this, prompt);
+            String base = "You are Black Mask AI, replying to a chat message for your owner, who is not online right now. "
+                    + "Reply briefly, in 1-2 short lines, in " + langName + " (" + script + ") - the same language as the message. "
+                    + "Do not pretend to be the owner. Do not make promises for the owner. Do not ask for personal details. "
+                    + "The message may contain emoji - understand what the emoji mean and how the sender feels, "
+                    + "and you may use 1-2 fitting emoji in your reply. ";
+            String out = null;
+            if (media != null && media.kind != null && media.bitmap != null
+                    && CommandEngine.hasGeminiKey(this)) {
+                // A real picture we can look at.
+                String prompt = base
+                        + "The sender sent the attached " + media.kind + ". Look at it and react to what it actually shows, naturally and warmly. "
+                        + "Mention one real detail from it so the sender knows it was seen, and say your owner will see it when he is back. "
+                        + "Notification text: \"" + msg + "\"";
+                out = CommandEngine.aiImageReply(this, media.bitmap, prompt);
+            }
+            if (out == null) {
+                String prompt;
+                if (media != null && media.kind != null) {
+                    // No picture to look at (sticker content, voice,
+                    // video, or no Gemini key): acknowledge honestly.
+                    prompt = base
+                            + "[The sender sent a " + media.kind + ". You cannot see or hear it. "
+                            + "Acknowledge the " + media.kind + " warmly in one short line and say your owner will see it when he is back. "
+                            + "Do NOT describe or guess what it shows.] "
+                            + "Notification text: \"" + msg + "\"";
+                } else {
+                    prompt = base
+                            + "Answer on the topic of the message. "
+                            + "Message: \"" + msg + "\"";
+                }
+                out = CommandEngine.aiChatReply(this, prompt);
+            }
             if (out == null) return null;
             out = out.trim().replaceAll("^[\"“”]+|[\"“”]+$", "").trim();
             if (out.isEmpty() || out.length() > 300) return null;

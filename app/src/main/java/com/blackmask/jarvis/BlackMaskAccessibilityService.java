@@ -335,14 +335,42 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
      * must test it once on their own phone. */
     /** Words the power menu's "Power off" button can say, in the phone's
      * own language (v4.9.52). The old English-only check never fired on
-     * Bengali/Hindi phones, so the gate never appeared there. */
+     * Bengali/Hindi phones, so the gate never appeared there. v4.9.55 adds
+     * the ColorOS (Oppo/Realme/OnePlus) slide/swipe wording. Bare
+     * "restart" stays excluded on purpose - a "Restart" notification
+     * would false-trigger the gate. */
     private static final String[] POWER_OFF_WORDS = {
             "power off", "switch off", "shut down",
-            "পাওয়ার অফ", "पावर ऑफ"};
+            "slide to power off", "swipe to power off",
+            "slide to shut down", "swipe to shut down",
+            "পাওয়ার অফ", "পাওয়ার বন্ধ", "पावर ऑफ", "पावर बंद"};
 
     private boolean hasPowerOffText(AccessibilityNodeInfo root) {
         for (String w : POWER_OFF_WORDS) if (subtreeHasText(root, w)) return true;
         return false;
+    }
+
+    /** Which packages can own the power menu (v4.9.55)? Stock Android
+     * uses SystemUI, but Oppo/ColorOS (and several other OEM skins) show
+     * their power menu from their own package - the old systemui-only
+     * check is why anti-theft never fired on Oppo. The power-off text
+     * check still has to pass, so a random app window cannot trigger
+     * the gate. */
+    private static boolean isPowerMenuPackage(String pkg) {
+        if (pkg == null) return false;
+        String s = pkg.toLowerCase(Locale.ENGLISH);
+        return s.equals("android")
+                || s.contains("systemui")
+                || s.startsWith("com.coloros.")
+                || s.startsWith("com.oplus.")
+                || s.startsWith("com.oneplus.")
+                || s.startsWith("com.miui.")
+                || s.startsWith("com.vivo.")
+                || s.startsWith("com.iqoo.")
+                || s.startsWith("com.samsung.")
+                || s.startsWith("com.sec.")
+                || s.startsWith("com.huawei.")
+                || s.startsWith("com.hihonor.");
     }
 
     private void checkPowerMenu(AccessibilityEvent event) {
@@ -353,7 +381,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             if (System.currentTimeMillis() < p.getLong("antitheft_grace_until", 0)) return;
             if (System.currentTimeMillis() - lastGateTime < 5000) return;
             CharSequence pkg = event.getPackageName();
-            if (pkg == null || !pkg.toString().contains("systemui")) return;
+            if (pkg == null || !isPowerMenuPackage(pkg.toString())) return;
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
             try {

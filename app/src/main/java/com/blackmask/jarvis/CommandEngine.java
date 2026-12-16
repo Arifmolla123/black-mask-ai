@@ -53,7 +53,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
+import android.graphics.Bitmap;
+import android.util.Base64;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -2807,6 +2811,89 @@ public class CommandEngine {
         if (!key.isEmpty()) out = askGeminiIntent(key, prompt);
         if (out == null) out = askPollinationsIntent(prompt);
         return out;
+    }
+
+    /** Is a Gemini key saved? Image understanding needs one - the free
+     * keyless AI is text-only (v4.9.55). */
+    public static boolean hasGeminiKey(Context ctx) {
+        return !ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+                .getString("gemini_key", "").isEmpty();
+    }
+
+    /** AI reply that can SEE a picture (v4.9.55, auto-reply photo /
+     * sticker): the bitmap from the notification is shrunk, JPEG'd and
+     * sent to the same Gemini generateContent endpoint as inline_data,
+     * with the caller's prompt. Returns null when no key is saved or
+     * Gemini cannot be reached - the caller then falls back to a plain
+     * acknowledgement that does not pretend to see the picture.
+     * Blocking - call on a background thread. The key is read from
+     * SharedPreferences and never logged. */
+    public static String aiImageReply(Context ctx, Bitmap bitmap, String prompt) {
+        if (bitmap == null) return null;
+        String key = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+                .getString("gemini_key", "");
+        if (key.isEmpty()) return null;
+        String b64;
+        try {
+            Bitmap small = bitmap;
+            int w = bitmap.getWidth(), h = bitmap.getHeight();
+            int max = 768;
+            if (w > max || h > max) {
+                float scale = (float) max / Math.max(w, h);
+                small = Bitmap.createScaledBitmap(bitmap,
+                        Math.max(1, Math.round(w * scale)),
+                        Math.max(1, Math.round(h * scale)), true);
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            small.compress(Bitmap.CompressFormat.JPEG, 70, bos);
+            b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) {
+            return null;
+        }
+        for (String model : new String[]{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}) {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                        + model + ":generateContent?key=" + URLEncoder.encode(key, "UTF-8"));
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setDoOutput(true);
+                JSONObject body = new JSONObject();
+                JSONArray contents = new JSONArray();
+                JSONObject content = new JSONObject();
+                JSONArray parts = new JSONArray();
+                parts.put(new JSONObject().put("text", prompt));
+                JSONObject inline = new JSONObject();
+                inline.put("mime_type", "image/jpeg");
+                inline.put("data", b64);
+                parts.put(new JSONObject().put("inline_data", inline));
+                content.put("parts", parts);
+                contents.put(content);
+                body.put("contents", contents);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.toString().getBytes("UTF-8"));
+                }
+                if (conn.getResponseCode() != 200) continue;
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject res = new JSONObject(sb.toString());
+                String out = res.getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts")
+                        .getJSONObject(0).getString("text").trim();
+                if (!out.isEmpty()) return out;
+            } catch (Exception e) {
+                // Try the next model.
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
     }
 
     /** Short prompt: the actions the app can do, in the exact wordings
