@@ -68,6 +68,7 @@ public class MoreSettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_more_settings);
+        EdgeToEdge.applyWithSkyPages(this); // v4.9.59
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
 
         CheckBox lockCheck = findViewById(R.id.applockCheck);

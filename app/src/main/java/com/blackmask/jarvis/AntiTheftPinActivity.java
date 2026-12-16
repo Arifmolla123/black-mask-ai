@@ -161,6 +161,7 @@ public class AntiTheftPinActivity extends Activity {
         }
 
         setContentView(root);
+        EdgeToEdge.apply(this); // v4.9.59 transparent bar over black
     }
 
     @Override

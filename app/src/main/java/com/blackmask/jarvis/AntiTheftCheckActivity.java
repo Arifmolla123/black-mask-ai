@@ -54,6 +54,7 @@ public class AntiTheftCheckActivity extends Activity {
         list.setPadding(36, 36, 36, 36);
         sv.addView(list);
         setContentView(sv);
+        EdgeToEdge.applyAndPad(this, list); // v4.9.59
         buildRows();
     }
 

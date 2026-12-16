@@ -251,6 +251,7 @@ public class AppLockActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(frame);
+        EdgeToEdge.applyWithSkyPages(this); // v4.9.59
         // Ask for the fingerprint straight away - if the user cancels,
         // the PIN keypad is right there.
         tryFingerprint();

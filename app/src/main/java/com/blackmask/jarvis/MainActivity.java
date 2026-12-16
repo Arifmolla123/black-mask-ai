@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        EdgeToEdge.applyWithSkyPages(this); // v4.9.59 full-screen sky
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         chatLog = findViewById(R.id.chatLog);

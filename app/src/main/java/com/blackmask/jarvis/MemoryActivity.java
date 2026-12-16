@@ -25,6 +25,7 @@ public class MemoryActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_memory);
+        EdgeToEdge.applyWithSkyPages(this); // v4.9.59
         rows = findViewById(R.id.memoryRows);
         Button addBtn = findViewById(R.id.memoryAddBtn);
         addBtn.setOnClickListener(v -> showAddDialog());
