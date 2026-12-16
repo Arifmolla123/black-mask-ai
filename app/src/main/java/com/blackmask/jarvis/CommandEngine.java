@@ -104,6 +104,11 @@ public class CommandEngine {
      * Live voice instead of speaking it with local TTS. */
     public static volatile boolean liveToolCallInProgress = false;
 
+    /** Bumped on every screen-read start/stop (v4.9.66) so a slow
+     * AI explanation that finishes after "থামো" is thrown away
+     * instead of speaking over the stop. */
+    public static volatile int screenReadGeneration = 0;
+
     /** Stop words in every language Arif uses. Only treated as a
      * speech stop while something is actually speaking/reading, so
      * "বন্ধ করো" keeps its other meanings the rest of the time. */
@@ -208,6 +213,7 @@ public class CommandEngine {
             {"sos", "sos"},
             {"schedule sms", "schedule"},
             {"read screen", "screen", "read"},
+            {"read screen verbatim", "verbatim", "everything"},
 
 
             {"what is the time", "time"},
@@ -279,11 +285,33 @@ public class CommandEngine {
     // Phrases the recognizer often hears slightly wrong, and Bengali/Hindi
     // command phrases - all become the English form the dispatcher knows.
     private static final String[][] NORMALIZE_PHRASES = {
+            // Screen reader verbatim (v4.9.66): explicit "read
+            // everything exactly" -> "read screen verbatim". These
+            // must come before the plain read-screen phrases.
+            {"স্ক্রিনের সব লেখা পড়ো", "read screen verbatim"},
+            {"হুবহু পড়ো", "read screen verbatim"},
+            {"হুবহু স্ক্রিন পড়ো", "read screen verbatim"},
+            {"স্ক্রিন হুবহু পড়ো", "read screen verbatim"},
+            {"সব লেখা পড়ো", "read screen verbatim"},
+            {"পুরোটা পড়ো", "read screen verbatim"},
+            {"পুরো স্ক্রিন পড়ো", "read screen verbatim"},
+            {"hubohu poro", "read screen verbatim"},
+            {"sob lekha poro", "read screen verbatim"},
+            {"purota poro", "read screen verbatim"},
+            {"पूरा पढ़ो", "read screen verbatim"},
+            {"सब पढ़ो", "read screen verbatim"},
+            {"पूरा स्क्रीन पढ़ो", "read screen verbatim"},
+            {"pura padho", "read screen verbatim"},
+            {"sab padho", "read screen verbatim"},
+            {"read everything", "read screen verbatim"},
+            {"read all of it", "read screen verbatim"},
+            {"read verbatim", "read screen verbatim"},
+            {"read full screen", "read screen verbatim"},
             // Screen reader (v4.9.64): every phrasing -> "read screen".
+            // Default is now simple-explain (v4.9.66).
             {"স্ক্রিনটা পড়ো", "read screen"},
             {"স্ক্রিন পড়ো", "read screen"},
             {"স্ক্রিনের লেখা পড়ো", "read screen"},
-            {"স্ক্রিনের সব লেখা পড়ো", "read screen"},
             {"স্ক্রিনে যা আছে পড়ো", "read screen"},
             {"screen ta poro", "read screen"},
             {"screen poro", "read screen"},
@@ -790,6 +818,7 @@ public class CommandEngine {
         // (voice, typed, Live run_command), while speech/reading
         // is active stops everything immediately.
         if (isStopWord(text) && speechOrReadingActive()) {
+            screenReadGeneration++;
             boolean wasLive = liveReadingActive;
             screenReadingActive = false;
             liveReadingActive = false;
@@ -806,14 +835,18 @@ public class CommandEngine {
             }
             return true;
         }
+        boolean verbatim = isVerbatimAsk(text, rawLow, t);
         boolean readScreen = t.equals("read screen") || t.startsWith("read screen ")
+                || t.equals("read screen verbatim")
+                || verbatim
                 || (text.contains("স্ক্রিন") && text.contains("পড়"))
                 || (text.contains("स्क्रीन") && text.contains("पढ़"))
                 || (rawLow.contains("screen")
                     && (rawLow.contains("poro") || rawLow.contains("padho")
                         || rawLow.contains("read")));
         if (readScreen) {
-            readScreenAloud(ctx, lang, reply);
+            readScreenAloud(ctx, lang, reply, verbatim,
+                    detectStyle(text, lang));
             return true;
         }
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
@@ -3015,7 +3048,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen. "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3777,35 +3810,42 @@ public class CommandEngine {
      */
 
     /**
-     * Screen reader (v4.9.64): read all visible text on the current
-     * screen aloud, in reading order. Password fields are announced
-     * as a password box only - the characters are never spoken
-     * (Android gives masked bullets, and even an exposed custom
-     * field is never vocalized). Text stays on the phone: no
-     * network, and the content is never written to chat history -
-     * only the short intro line goes through the reply path.
-     * Typed-chat trigger still speaks: hearing it is the point.
+     * Screen reader (v4.9.64, smart-explain v4.9.66): by default
+     * explain the screen SIMPLY in the language/script Arif asked
+     * in - what this screen is and the main content in a few plain
+     * sentences, not every button and label. Explicit "হুবহু পড়ো /
+     * সব লেখা পড়ো / read everything" reads verbatim as before.
+     * Smart mode needs net (Gemini key if saved, else Pollinations);
+     * offline or on AI failure it falls back to a trimmed verbatim
+     * reading and says so. Password fields are announced as a
+     * password box only - characters are never collected, sent or
+     * spoken. Screen content is never written to chat history.
+     * Styles: 0 English, 1 Bengali script, 2 Hindi script,
+     * 3 Roman Bengali, 4 Roman Hindi.
      */
-    public static void readScreenAloud(Context ctx, int lang, Reply reply) {
+    public static void readScreenAloud(Context ctx, int lang, Reply reply,
+                                       boolean verbatim, int style) {
         if (!BlackMaskAccessibilityService.isEnabled(ctx)
                 || !BlackMaskAccessibilityService.isRunning()) {
-            reply.say(loc(lang,
+            reply.say(locStyle(style,
                     "Screen reading needs auto-tap on. Go to Settings and turn on Auto-tap (Accessibility) for Black Mask AI, then say read screen again.",
                     "স্ক্রিন পড়তে অটো-ট্যাপ চালু লাগবে। সেটিংসে গিয়ে Black Mask AI-এর অটো-ট্যাপ (Accessibility) চালু করো, তারপর আবার বলো স্ক্রিনটা পড়ো।",
-                    "स्क्रीन पढ़ने के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो स्क्रीन पढ़ो।"));
+                    "स्क्रीन पढ़ने के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो स्क्रीन पढ़ो।",
+                    "Screen porte auto-tap chalu lagbe. Settings e giye Black Mask AI er auto-tap (Accessibility) chalu koro, tarpor abar bolo screen ta poro.",
+                    "Screen padhne ke liye auto-tap chalu chahiye. Settings mein jaakar Black Mask AI ka auto-tap (Accessibility) chalu karo, phir bolo screen padho."));
             return;
         }
         List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
         if (items == null || items.isEmpty()) {
-            reply.say(loc(lang,
+            reply.say(locStyle(style,
                     "I could not find any text on this screen. Some apps, like banking apps, hide their text.",
                     "এই স্ক্রিনে কোনো লেখা পেলাম না। ব্যাংকের মতো কিছু অ্যাপ লেখা লুকিয়ে রাখে।",
-                    "इस स्क्रीन पर कोई लिखा नहीं मिला। बैंक जैसे कुछ ऐप अपना लिखा छिपाते हैं।"));
+                    "इस स्क्रीन पर कोई लिखा नहीं मिला। बैंक जैसे कुछ ऐप अपना लिखा छिपाते हैं।",
+                    "Ei screen e kono lekha pelam na. Bank er moto kichu app lekha lukiye rakhe.",
+                    "Is screen par koi likha nahi mila. Bank jaise kuch app apna likha chhupate hain."));
             return;
         }
-        // Cap the reading so a huge page does not talk forever.
-        // Live voice gets a shorter first chunk (v4.9.65): a model
-        // turn cannot reliably speak 4000 characters verbatim.
+        final int gen = ++screenReadGeneration;
         boolean live = JarvisService.liveRunning && JarvisService.liveReady;
         int charCap = live ? 2000 : 4000;
         boolean truncated = false;
@@ -3820,18 +3860,28 @@ public class CommandEngine {
             chars += it.length();
         }
         if (live) {
-            // The voice Arif talks with reads it (v4.9.65): hand the
-            // exact text to the Live voice, no local TTS, no double
-            // voice. Password items are already masked labels only.
+            // The voice Arif talks with explains it (v4.9.65/66):
+            // hand the screen text to the Live voice, no local TTS,
+            // no double voice. Password items are masked labels.
             StringBuilder sb = new StringBuilder();
-            sb.append("Read the following screen text aloud NOW, in your own voice, ")
-              .append("exactly as written, in order, without summarizing, ")
-              .append("without adding anything, in the language of the text. ")
-              .append("If the user says stop/thamo/থামো, stop immediately.\n\n");
+            if (verbatim) {
+                sb.append("Read the following screen text aloud NOW, in your own voice, ")
+                  .append("exactly as written, in order, without summarizing, ")
+                  .append("without adding anything, in the language of the text. ");
+            } else {
+                sb.append("The user asked what is on the screen. Explain the following ")
+                  .append("screen text SIMPLY in your own voice, in ")
+                  .append(stylePromptName(style))
+                  .append(" - the language the user is speaking. Say what this screen ")
+                  .append("is and the main content or messages in a few short plain ")
+                  .append("sentences. Do NOT read every button, menu or label, and do ")
+                  .append("not read the text word by word. ");
+            }
+            sb.append("If the user says stop/thamo/থামো, stop immediately.\n\n");
             for (int i = 0; i < capped.size(); i++) {
                 sb.append(i + 1).append(". ").append(capped.get(i)).append("\n");
             }
-            if (truncated) {
+            if (truncated && verbatim) {
                 sb.append(loc(lang,
                         "\nThen say: There is more text below. Scroll down and ask me to read again.",
                         "\nতারপর বলো: নিচে আরও লেখা আছে। স্ক্রল করে আবার পড়তে বলো।",
@@ -3840,23 +3890,115 @@ public class CommandEngine {
             liveReadingActive = true;
             screenReadingActive = true;
             if (liveToolCallInProgress) {
-                // Tool result: the Live model speaks this itself.
                 reply.say(sb.toString());
             } else if (JarvisService.sendLiveText(sb.toString())) {
-                reply.say(loc(lang, "Reading the screen in Live voice.",
-                        "Live-এর গলায় স্ক্রিন পড়ছি।",
-                        "Live की आवाज़ में स्क्रीन पढ़ रहा हूँ।"));
+                reply.say(locStyle(style, "Explaining the screen in Live voice.",
+                        "Live-এর গলায় স্ক্রিন বুঝিয়ে বলছি।",
+                        "Live की आवाज़ में स्क्रीन समझा रहा हूँ।",
+                        "Live er golay screen bujhiye bolchi.",
+                        "Live ki awaaz mein screen samjha raha hoon."));
             } else {
                 liveReadingActive = false;
                 screenReadingActive = false;
-                reply.say(loc(lang, "Live voice is not ready yet. Try again in a moment.",
+                reply.say(locStyle(style, "Live voice is not ready yet. Try again in a moment.",
                         "Live-এর গলা এখনো তৈরি হয়নি। একটু পরে আবার বলো।",
-                        "Live की आवाज़ अभी तैयार नहीं है। थोड़ी देर बाद फिर बोलो।"));
+                        "Live की आवाज़ अभी तैयार नहीं है। थोड़ी देर बाद फिर बोलो।",
+                        "Live er gola ekhono toiri hoyni. Ektu pore abar bolo.",
+                        "Live ki awaaz abhi taiyaar nahi hai. Thodi der baad phir bolo."));
             }
             return;
         }
-        // Group consecutive items of the same script into chunks, so
-        // each chunk is spoken in its own language's voice.
+        if (verbatim) {
+            reply.say(locStyle(style, "Reading the screen exactly as written.",
+                    "স্ক্রিনের লেখা হুবহু পড়ছি।",
+                    "स्क्रीन का लिखा हुबहू पढ़ रहा हूँ।",
+                    "Screen er lekha hubohu porchi.",
+                    "Screen ka likha hubahu padh raha hoon."));
+            speakVerbatim(ctx, lang, style, capped, truncated);
+            return;
+        }
+        // Smart explain (default): needs net for the AI. Offline or
+        // AI failure -> trimmed verbatim, said plainly, never a hang.
+        if (!isOnline(ctx)) {
+            reply.say(locStyle(style,
+                    "No net, so I cannot explain it simply. Reading the main text exactly as written.",
+                    "নেট নেই, তাই সহজ করে বলতে পারছি না। মূল লেখাগুলো হুবহু পড়ছি।",
+                    "नेट नहीं है, इसलिए आसान करके नहीं बता सकता। मुख्य लिखा हुबहू पढ़ रहा हूँ।",
+                    "Net nei, tai shohoj kore bolte parchi na. Mul lekhagulo hubohu porchi.",
+                    "Net nahi hai, isliye aasan karke nahi bata sakta. Mukhya likha hubahu padh raha hoon."));
+            speakVerbatim(ctx, lang, style, trimmedItems(capped), truncated);
+            return;
+        }
+        screenReadingActive = true;
+        reply.say(locStyle(style, "Wait a moment, let me understand and tell you.",
+                "একটু দাঁড়াও, বুঝে বলছি।",
+                "थोड़ा रुको, समझकर बताता हूँ।",
+                "Ektu darao, bujhe bolchi.",
+                "Thoda ruko, samajhkar batata hoon."));
+        // Pollinations is a GET URL - keep its input shorter. With a
+        // Gemini key the POST body can carry the full capped text.
+        int aiCap = hasGeminiKey(ctx) ? 3500 : 1500;
+        StringBuilder screenText = new StringBuilder();
+        for (String it : capped) {
+            if (screenText.length() + it.length() + 2 > aiCap) break;
+            if (screenText.length() > 0) screenText.append("\n");
+            screenText.append(it);
+        }
+        final String prompt = "You are Black Mask AI. Below is all the text visible on "
+                + "the user's phone screen, in reading order, one item per line. "
+                + "Explain the screen SIMPLY to the user, speaking naturally: what "
+                + "this screen is, and the main content or messages in a few short "
+                + "plain sentences (for a chat, say who said what in short). Skip "
+                + "buttons, menus, labels and repeated words unless they really "
+                + "matter. Do not read the text word by word. If a line mentions a "
+                + "password box, only say there is a password box if it matters. "
+                + "Reply ONLY in " + stylePromptName(style) + ", no other language, "
+                + "no headings, no bullet points, no markdown.\n\nSCREEN TEXT:\n"
+                + screenText;
+        final Context appCtx = ctx.getApplicationContext();
+        final boolean truncF = truncated;
+        new Thread(() -> {
+            String answer = null;
+            try {
+                java.util.concurrent.ExecutorService ex =
+                        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                            Thread th = new Thread(r);
+                            th.setDaemon(true);
+                            return th;
+                        });
+                java.util.concurrent.Future<String> f =
+                        ex.submit(() -> aiChatReply(appCtx, prompt));
+                try {
+                    answer = f.get(20, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (Exception timeout) {
+                    f.cancel(true);
+                }
+                ex.shutdownNow();
+            } catch (Exception ignored) {}
+            // Stopped (or a newer read started) while waiting: the
+            // late answer must not speak over the stop.
+            if (gen != screenReadGeneration || !screenReadingActive) return;
+            String clean = answer == null ? "" : answer.trim()
+                    .replace("**", "").replace("#", "").trim();
+            if (clean.isEmpty()) {
+                reply.say(locStyle(style,
+                        "I could not reach the AI, so reading the main text exactly as written.",
+                        "AI-এর সাথে যোগাযোগ হলো না, তাই মূল লেখাগুলো হুবহু পড়ছি।",
+                        "AI से संपर्क नहीं हुआ, इसलिए मुख्य लिखा हुबहू पढ़ रहा हूँ।",
+                        "AI er sathe jogajog holo na, tai mul lekhagulo hubohu porchi.",
+                        "AI se sampark nahi hua, isliye mukhya likha hubahu padh raha hoon."));
+                speakVerbatim(appCtx, lang, style, trimmedItems(capped), truncF);
+                return;
+            }
+            if (clean.length() > 1200) clean = clean.substring(0, 1200);
+            JarvisService.speakQueued(appCtx, chunkSentences(clean));
+        }).start();
+    }
+
+    /** Verbatim reading (v4.9.64 path): group consecutive items of
+     * the same script so each chunk uses its own language's voice. */
+    private static void speakVerbatim(Context ctx, int lang, int style,
+                                      List<String> capped, boolean truncated) {
         ArrayList<String> chunks = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         int curLang = -1;
@@ -3877,10 +4019,121 @@ public class CommandEngine {
                     "নিচে আরও লেখা আছে। স্ক্রল করে আবার বলো স্ক্রিনটা পড়ো।",
                     "नीचे और लिखा है। स्क्रॉल करके फिर बोलो स्क्रीन पढ़ो।"));
         }
+        if (chunks.isEmpty()) {
+            screenReadingActive = false;
+            return;
+        }
         screenReadingActive = true;
-        reply.say(loc(lang, "Reading the screen.", "স্ক্রিন পড়ছি।",
-                "स्क्रीन पढ़ रहा हूँ।"));
         JarvisService.speakQueued(ctx, chunks);
+    }
+
+    /** Offline/failure fallback trim: keep the main text, drop tiny
+     * labels and common button/menu words. */
+    private static List<String> trimmedItems(List<String> items) {
+        String[] skip = {"back", "search", "more", "home", "chat", "tools",
+                "settings", "send", "type a message", "online", "ফিরে যাও",
+                "খুঁজুন", "আরও", "সেটিংস", "পাঠাও", "वापस", "खोजें", "और",
+                "सेटिंग्स", "भेजें"};
+        List<String> out = new ArrayList<>();
+        int chars = 0;
+        for (String it : items) {
+            String low = it.trim().toLowerCase(Locale.ENGLISH);
+            if (low.length() < 3) continue;
+            boolean isSkip = false;
+            for (String w : skip) if (low.equals(w)) { isSkip = true; break; }
+            if (isSkip) continue;
+            if (out.size() >= 30 || chars + it.length() > 2000) break;
+            out.add(it);
+            chars += it.length();
+        }
+        return out.isEmpty() ? items : out;
+    }
+
+    /** Split an AI explanation into speakable sentence chunks. */
+    private static ArrayList<String> chunkSentences(String text) {
+        ArrayList<String> chunks = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String part : text.split("(?<=[।.!?])\\s+")) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            if (cur.length() > 0 && cur.length() + p.length() > 220) {
+                chunks.add(cur.toString());
+                cur = new StringBuilder();
+            }
+            if (cur.length() > 0) cur.append(" ");
+            cur.append(p);
+        }
+        if (cur.length() > 0) chunks.add(cur.toString());
+        if (chunks.isEmpty()) chunks.add(text);
+        return chunks;
+    }
+
+    /** Explicit verbatim ask? ("হুবহু পড়ো", "read everything") */
+    private static boolean isVerbatimAsk(String text, String rawLow, String t) {
+        if (t.equals("read screen verbatim")) return true;
+        String[] bn = {"হুবহু", "সব লেখা পড়", "পুরোটা পড়", "পুরো স্ক্রিন পড়"};
+        for (String w : bn) if (text.contains(w)) return true;
+        String[] hi = {"पूरा पढ़", "सब पढ़", "पूरा स्क्रीन पढ़"};
+        for (String w : hi) if (text.contains(w)) return true;
+        String[] en = {"hubohu", "sob lekha poro", "purota poro",
+                "read everything", "read all", "verbatim",
+                "pura padho", "sab padho", "full screen"};
+        for (String w : en) if (rawLow.contains(w)) return true;
+        return false;
+    }
+
+    /** Command language/script style: 0 English, 1 Bengali script,
+     * 2 Hindi script, 3 Roman Bengali, 4 Roman Hindi. Falls back to
+     * the Settings language when the command gives no clue (e.g. the
+     * Live tool passes plain "read screen"). */
+    private static int detectStyle(String text, int fallbackLang) {
+        if (text == null) return fallbackLang;
+        int script = detectLang(text);
+        if (script != 0) return script;
+        String low = text.toLowerCase(Locale.ENGLISH);
+        String[] bnHints = {"poro", "porbe", "lekha", "shonao", "sonao",
+                "banglay", "bangla", "bujhao", "bujhiye", "screen ta",
+                "screen er", "ki ache", "ki likha", "ki lekha"};
+        for (String w : bnHints) if (low.contains(w)) return 3;
+        String[] hiHints = {"padho", "sunao", "batao", "samjhao",
+                "hindi mein", "hindi me", "kya likha", "kya hai screen"};
+        for (String w : hiHints) if (low.contains(w)) return 4;
+        String[] ws = low.split("\\s+");
+        int bn = 0, hi = 0;
+        for (String w : ws) {
+            for (String b : ROMAN_BN) if (w.equals(b)) { bn++; break; }
+            for (String h : ROMAN_HI) if (w.equals(h)) { hi++; break; }
+        }
+        if (bn > hi && bn >= 1) return 3;
+        if (hi > bn && hi >= 1) return 4;
+        // Plain English command (incl. Live tool "read screen"):
+        // English words present -> English; else Settings language.
+        if (low.contains("read") || low.contains("screen")
+                || low.contains("explain")) {
+            return liveToolCallInProgress ? fallbackLang : 0;
+        }
+        return fallbackLang;
+    }
+
+    private static String stylePromptName(int style) {
+        switch (style) {
+            case 1: return "Bengali script (বাংলা), simple spoken Bengali";
+            case 2: return "Hindi in Devanagari script, simple spoken Hindi";
+            case 3: return "Roman Bengali (Banglish - Bengali written in English letters, like 'Rahim boleche kal sokale asbe')";
+            case 4: return "Roman Hindi (Hinglish - Hindi written in English letters, like 'Rahim ne kaha kal subah aayega')";
+            default: return "simple English";
+        }
+    }
+
+    private static String locStyle(int style, String en, String bn, String hi,
+                                   String romanBn, String romanHi) {
+        switch (style) {
+            case 1: return bn;
+            case 2: return hi;
+            case 3: return romanBn;
+            case 4: return romanHi;
+            default: return en;
+        }
     }
 
     private static boolean handleMemoryCommand(Context ctx, String text, int lang, Reply reply) {

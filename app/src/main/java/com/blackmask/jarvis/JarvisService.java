@@ -216,6 +216,9 @@ public class JarvisService extends Service {
      * clear every reading flag. Main thread. */
     private void stopSpeechNow() {
         speakQueueGeneration++;
+        // Kill any pending smart-explain AI call too (v4.9.66): its
+        // late answer must not speak after a stop tap.
+        CommandEngine.screenReadGeneration++;
         if (pendingSpeakQueue != null) {
             handler.removeCallbacks(pendingSpeakQueue);
             pendingSpeakQueue = null;
