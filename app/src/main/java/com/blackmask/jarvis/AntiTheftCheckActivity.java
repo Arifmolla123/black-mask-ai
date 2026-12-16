@@ -151,6 +151,19 @@ public class AntiTheftCheckActivity extends Activity {
                     } catch (Exception ignored) {}
                 });
 
+
+        // Exact alarms (v4.9.73): scheduled plans fire on time even
+        // with the app closed / Live Talk off. Android 12+ needs
+        // this grant for non-wake steps; the wake step uses
+        // setAlarmClock and works without it.
+        addRow(t("Exact alarms (plans on time)", "Exact alarm (পরিকল্পনা ঠিক সময়ে)", "Exact alarm (योजना ठीक समय पर)"),
+                t("Lets scheduled plans run at the exact minute, even if the app is closed.",
+                        "অ্যাপ বন্ধ থাকলেও পরিকল্পনা ঠিক মিনিটে চলবে।",
+                        "ऐप बंद हो तो भी योजना ठीक मिनट पर चलेगी।"),
+                BrainAdvance.exactAlarmAllowed(this),
+                t("Allow", "অনুমতি দাও", "अनुमति दें"),
+                v -> BrainAdvance.openExactAlarmSettings(this));
+
         // 5b. Autostart (v4.9.55, OEM phones only): Oppo/ColorOS and
         // friends kill background services unless the app is allowed to
         // auto-start - the battery row above is not enough there. There

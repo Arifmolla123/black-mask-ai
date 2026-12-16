@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.72</string>
+    <string name="footer">Black Mask AI  •  v4.9.73</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -346,6 +346,9 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_ex_27">“remember from screen” — saves the important thing from the screen</string>
     <string name="tools_ex_28">“which song is playing?” — listens and names the song</string>
     <string name="tools_ex_29">“email Jio, my net is not working” — finds the company email, writes and sends after your yes</string>
+    <string name="tools_ex_30">“tomorrow at 6 am wake me and tell the weather” — saves a plan and does it at the time</string>
+    <string name="tools_ex_31">“what did I say yesterday?” — remembers your old chats</string>
+    <string name="tools_ex_32">“plan my day” — weather, work, missed calls, all arranged</string>
     <string name="settings_gmail_title">GMAIL DIRECT SEND  •  OPTIONAL</string>
     <string name="settings_gmail_hint">Save your Gmail address and an app password to send company emails directly. Without this, Gmail opens with the email ready and you tap Send.</string>
     <string name="gmail_input_hint">Your Gmail address</string>

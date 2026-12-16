@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Let the app see other launchable apps (Android 11+ hides them by default). -->
     <queries>
@@ -138,6 +139,10 @@
 
         <receiver
             android:name=".MorningBriefingReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".PlanReceiver"
             android:exported="false" />
 
         <receiver

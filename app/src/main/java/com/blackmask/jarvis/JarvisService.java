@@ -88,8 +88,25 @@ public class JarvisService extends Service {
         try {
             Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_SPEAK);
             i.putExtra("text", text);
-            ctx.startService(i);
+            startSpeakService(ctx, i);
         } catch (Exception ignored) {}
+    }
+
+    /** Start the speaking service even when the app was closed or
+     *  killed (v4.9.73 scheduled plans): a plain startService from
+     *  the background throws on Android 8+, startForegroundService
+     *  is allowed from an exact-alarm receiver and onCreate calls
+     *  startForeground immediately. */
+    private static void startSpeakService(Context ctx, Intent i) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                ctx.startForegroundService(i);
+            } else {
+                ctx.startService(i);
+            }
+        } catch (Exception e) {
+            try { ctx.startService(i); } catch (Exception ignored) {}
+        }
     }
 
     /** Speak several chunks in order (screen reader, v4.9.64). Each
@@ -99,7 +116,7 @@ public class JarvisService extends Service {
         try {
             Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_SPEAK_QUEUE);
             i.putStringArrayListExtra("chunks", chunks);
-            ctx.startService(i);
+            startSpeakService(ctx, i);
         } catch (Exception ignored) {}
     }
 
@@ -129,7 +146,10 @@ public class JarvisService extends Service {
                 android.content.SharedPreferences p =
                         ctx.getSharedPreferences("jarvis", MODE_PRIVATE);
                 String h = p.getString("chat_history", "");
-                String n = h + "\n" + who + ": " + text + "\n";
+                String stamp = new java.text.SimpleDateFormat(
+                        "[yyyy-MM-dd HH:mm] ", java.util.Locale.ENGLISH)
+                        .format(new java.util.Date());
+                String n = h + "\n" + who + ": " + stamp + text + "\n";
                 if (n.length() > 40000) n = n.substring(n.length() - 40000);
                 p.edit().putString("chat_history", n).apply();
             }
@@ -1193,7 +1213,10 @@ public class JarvisService extends Service {
                 android.content.SharedPreferences p =
                         getSharedPreferences("jarvis", MODE_PRIVATE);
                 String h = p.getString("chat_history", "");
-                String n = h + "\n" + who + ": " + text + "\n";
+                String stamp = new java.text.SimpleDateFormat(
+                        "[yyyy-MM-dd HH:mm] ", java.util.Locale.ENGLISH)
+                        .format(new java.util.Date());
+                String n = h + "\n" + who + ": " + stamp + text + "\n";
                 if (n.length() > 40000) n = n.substring(n.length() - 40000);
                 p.edit().putString("chat_history", n).apply();
             }

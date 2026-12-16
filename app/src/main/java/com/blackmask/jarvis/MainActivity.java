@@ -1026,7 +1026,10 @@ public class MainActivity extends Activity {
                 saveHistory();
                 return;
             }
-            chatLog.append("\n" + who + ": " + text + "\n");
+            String stamp = new java.text.SimpleDateFormat(
+                    "[yyyy-MM-dd HH:mm] ", java.util.Locale.ENGLISH)
+                    .format(new java.util.Date());
+            chatLog.append("\n" + who + ": " + stamp + text + "\n");
             addBubble(who, text);
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             saveHistory();
@@ -1097,6 +1100,9 @@ public class MainActivity extends Activity {
                 if (idx >= 0 && idx < end) end = idx;
             }
             String text = history.substring(start, end).trim();
+            // Hide the v4.9.73 date stamp in bubbles (it stays in the
+            // saved history for conversation recall).
+            text = text.replaceFirst("^\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\]\\s*", "");
             if (!text.isEmpty()) msgs.add(new String[]{whos[which], text});
             pos = end;
         }

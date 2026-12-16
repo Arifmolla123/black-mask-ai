@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.72</string>
+    <string name="footer">Black Mask AI  •  v4.9.73</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -346,6 +346,9 @@
     <string name="tools_ex_27">“স্ক্রিন থেকে মনে রাখো” — স্ক্রিনের দরকারি জিনিসটা মেমোরিতে সেভ করবে</string>
     <string name="tools_ex_28">“কোন গান বাজছে?” — শুনে গানের নাম বলবে</string>
     <string name="tools_ex_29">“Jio কোম্পানিকে ইমেইল পাঠাও, নেট কাজ করছে না” — ইমেইল খুঁজে লিখে তোমার হ্যাঁ পেলে পাঠাবে</string>
+    <string name="tools_ex_30">“কাল সকাল ৬টায় জাগিয়ে আবহাওয়া বলো” — পরিকল্পনা রেখে সময়মতো করবে</string>
+    <string name="tools_ex_31">“গতকাল কী বলেছিলাম?” — আগের কথা মনে করে বলবে</string>
+    <string name="tools_ex_32">“আজকের দিনটা সাজিয়ে দাও” — আবহাওয়া, কাজ, মিসড কল সব সাজিয়ে বলবে</string>
     <string name="settings_gmail_title">GMAIL সরাসরি পাঠানো  •  ঐচ্ছিক</string>
     <string name="settings_gmail_hint">Gmail ঠিকানা আর app password সেভ করলে কোম্পানির ইমেইল সরাসরি যাবে। না দিলে Gmail খুলবে ইমেইল লেখা অবস্থায়, শুধু Send টিপবে।</string>
     <string name="gmail_input_hint">তোমার Gmail ঠিকানা</string>

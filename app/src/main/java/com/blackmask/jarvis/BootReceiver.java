@@ -20,6 +20,8 @@ public class BootReceiver extends BroadcastReceiver {
             if (context.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getBoolean("briefing", false)) {
                 CommandEngine.setMorningBriefing(context, true);
             }
+            // Scheduled plans (v4.9.73) survive reboot / app update.
+            BrainAdvance.rearmAll(context);
             // Anti-theft (v4.9.7): after a restart the phone comes back
             // locked - quietly send its location to the trusted number.
             // (Not after an app update - that is not a restart.)

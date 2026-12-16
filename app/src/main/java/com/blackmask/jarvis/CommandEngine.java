@@ -221,6 +221,9 @@ public class CommandEngine {
             {"remember from screen", "remember", "screen"},
             {"identify song", "song", "identify", "recognize"},
             {"email company", "email", "company"},
+            {"tomorrow 6 am wake me and tell weather", "plan", "tomorrow", "wake"},
+            {"what did i say yesterday", "yesterday", "said", "remember"},
+            {"plan my day", "day", "today", "plan"},
 
 
             {"what is the time", "time"},
@@ -980,6 +983,13 @@ public class CommandEngine {
             CompanyEmail.start(ctx, text, detectStyle(text, lang), reply);
             return true;
         }
+        // Advanced brain (v4.9.73): scheduled plan / conversation
+        // recall / day plan. Before multi-step so a plan's "আর" is
+        // never split into immediate steps, and before the alarm /
+        // reminder branches so "কাল সকাল ৬টায় জাগিয়ে..." is a plan,
+        // not a single alarm.
+        if (BrainAdvance.handle(ctx, text, lang, reply)) return true;
+
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
         // in order. Skipped for message commands - their text may
         // contain a connector word ("আর") that is not a step.
@@ -1218,7 +1228,7 @@ public class CommandEngine {
             reply.say(loc(lang, "Good morning! It is " + time + ". Getting your briefing...",
                     "শুভ সকাল! এখন " + time + "। তোমার ব্রিফিং আনছি...",
                     "सुप्रभात! अभी " + time + " है। आपकी ब्रीफिंग ला रहा हूँ..."));
-            if (isOnline(ctx)) new Thread(() -> reply.say(getBriefingText())).start();
+            new Thread(() -> reply.say(BrainAdvance.dayPlanText(ctx, lang))).start();
             return true;
         }
         // "good night" - alarm for 7 AM, flashlight off.
@@ -3032,7 +3042,7 @@ public class CommandEngine {
     }
 
     /** Weather for Kolkata, in the user's language (0 = English, 1 = Bengali, 2 = Hindi). */
-    private static String fetchWeather(int lang) {
+    static String fetchWeather(int lang) {
         try {
             URL url = new URL("https://api.open-meteo.com/v1/forecast?latitude=22.57&longitude=88.36&current=temperature_2m,weather_code,wind_speed_10m");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -3438,7 +3448,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3541,7 +3551,7 @@ public class CommandEngine {
                 "weather", "time", "date", "news", "translate ", "calculate ", "set alarm",
                 "set timer", "turn flashlight", "turn wifi", "sos", "remind me", "remember ",
                 "meaning of ", "cricket", "what do you remember", "forget ",
-                "identify song", "email company"}) {
+                "identify song", "email company", "plan ", "plan my day", "what did i say"}) {
             if (low.startsWith(v)) return first.length() > 200 ? null : first;
         }
         return null;
@@ -5363,7 +5373,7 @@ public class CommandEngine {
      * 2 Hindi script, 3 Roman Bengali, 4 Roman Hindi. Falls back to
      * the Settings language when the command gives no clue (e.g. the
      * Live tool passes plain "read screen"). */
-    private static int detectStyle(String text, int fallbackLang) {
+    static int detectStyle(String text, int fallbackLang) {
         if (text == null) return fallbackLang;
         int script = detectLang(text);
         if (script != 0) return script;
@@ -5968,6 +5978,7 @@ public class CommandEngine {
     }
 
     private static void scheduleReminder(Context ctx, long when, String what) {
+        BrainAdvance.noteReminder(ctx, when, what, false);
         try {
             Intent i = new Intent(ctx, ReminderReceiver.class);
             i.putExtra("text", what);
@@ -5981,6 +5992,7 @@ public class CommandEngine {
 
     /** A reminder that fires every day at the same time. */
     private static void scheduleDailyReminder(Context ctx, long firstWhen, String what) {
+        BrainAdvance.noteReminder(ctx, firstWhen, what, true);
         try {
             Intent i = new Intent(ctx, ReminderReceiver.class);
             i.putExtra("text", what);

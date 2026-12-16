@@ -18,7 +18,8 @@ public class MorningBriefingReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         new Thread(() -> {
-            String text = CommandEngine.getBriefingText();
+            String text = BrainAdvance.dayPlanText(context,
+                    CommandEngine.getPreferredLang(context));
             try {
                 NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm == null) return;

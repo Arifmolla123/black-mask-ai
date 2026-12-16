@@ -150,6 +150,9 @@ public class BlackMaskNotificationService extends NotificationListenerService {
         String seenText = sender + ": " + (msg.length() > 40 ? msg.substring(0, 40) + "…" : msg);
         p.edit().putString("autoreply_last_seen", seenText)
                 .putLong("autoreply_last_seen_at", System.currentTimeMillis()).apply();
+        // Day plan (v4.9.73): today's message count + sender names
+        // only - never the message text.
+        BrainAdvance.noteMessageSender(this, sender);
         // Remember groups we have seen, so the group picker can list them.
         CharSequence conv = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
         if (conv != null) {

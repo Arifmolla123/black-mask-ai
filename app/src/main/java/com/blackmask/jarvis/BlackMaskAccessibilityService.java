@@ -968,7 +968,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             synchronized (JarvisService.LOG_LOCK) {
                 android.content.SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
                 String h = p.getString("chat_history", "");
-                String n = h + "\n" + who + ": " + text + "\n";
+                String stamp = new java.text.SimpleDateFormat(
+                        "[yyyy-MM-dd HH:mm] ", java.util.Locale.ENGLISH)
+                        .format(new java.util.Date());
+                String n = h + "\n" + who + ": " + stamp + text + "\n";
                 if (n.length() > 40000) n = n.substring(n.length() - 40000);
                 p.edit().putString("chat_history", n).apply();
             }
