@@ -906,9 +906,12 @@ public class CommandEngine {
         // instead of stopping it. Any stop word, in any path
         // (voice, typed, Live run_command), while speech/reading
         // is active stops everything immediately.
-        if (isStopWord(text) && (speechOrReadingActive() || SongRecognizer.isActive())) {
+        if (isStopWord(text) && (speechOrReadingActive() || SongRecognizer.isActive()
+                || DangerAlarm.isPlaying() || isRinging())) {
             screenReadGeneration++;
             SongRecognizer.cancel();
+            DangerAlarm.stop();
+            stopRing();
             boolean wasLive = liveReadingActive;
             screenReadingActive = false;
             liveReadingActive = false;
@@ -951,6 +954,16 @@ public class CommandEngine {
         if (readScreen) {
             readScreenAloud(ctx, lang, reply, verbatim,
                     detectStyle(text, lang), scope);
+            return true;
+        }
+        // Danger alarm (v4.9.72): separate siren, loud even when
+        // the phone is silent. Before the alarm-clock branch below
+        // (which would ask for a time) and before multi-step.
+        if (isDangerAlarmAsk(text, rawLow, t)) {
+            DangerAlarm.start(ctx);
+            reply.say(loc(lang, "Danger alarm sounding. Say stop to silence it.",
+                    "ডেঞ্জার অ্যালার্ম বাজছে। থামাতে বলো থামো।",
+                    "खतरे का अलार्म बज रहा है। रोकने के लिए रुको बोलो।"));
             return true;
         }
         // Song recognition (v4.9.71): "কোন গান বাজছে?" listens and
@@ -3425,7 +3438,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words). "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words). "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3716,7 +3729,8 @@ public class CommandEngine {
                             .putLong("saved_loc_time", System.currentTimeMillis()).apply();
                     boolean live = System.currentTimeMillis() - found.getTime() < 180000;
                     return "https://maps.google.com/?q=" + found.getLatitude() + "," + found.getLongitude()
-                            + (live ? " (live location)" : " (last known location)");
+                            + (live ? RingLocGuard.t(ctx, " (live location)", " (লাইভ লোকেশন)", " (लाइव लोकेशन)")
+                                    : RingLocGuard.t(ctx, " (last known location)", " (শেষ জানা লোকেশন)", " (आखिरी ज्ञात लोकेशन)"));
                 }
             }
             // No fresh fix (location off, or no fix yet): last saved place.
@@ -3727,8 +3741,11 @@ public class CommandEngine {
             if (!lat.isEmpty() && !lng.isEmpty() && when > 0
                     && System.currentTimeMillis() - when < 24 * 60 * 60 * 1000L) {
                 long mins = (System.currentTimeMillis() - when) / 60000;
-                String age = mins < 1 ? "just now" : mins + " min ago";
-                return "https://maps.google.com/?q=" + lat + "," + lng + " (last seen " + age + ")";
+                String age = mins < 1
+                        ? RingLocGuard.t(ctx, "just now", "এইমাত্র", "अभी")
+                        : mins + RingLocGuard.t(ctx, " min ago", " মিনিট আগে", " मिनट पहले");
+                return "https://maps.google.com/?q=" + lat + "," + lng
+                        + RingLocGuard.t(ctx, " (last seen ", " (শেষ দেখা ", " (आखिरी बार ") + age + ")";
             }
             String cell = cellInfo(ctx);
             if (!cell.isEmpty()) return cell;
@@ -3864,21 +3881,10 @@ public class CommandEngine {
         }
     }
 
-    /** SMS note when location could not be turned on (v4.9.71). */
-    public static String locationOutcomeNote(String outcome) {
-        if (LOC_LOCKED.equals(outcome)) {
-            return "\n(Location could not be turned on - phone locked. "
-                    + "Above is the last known / cell location.)";
-        }
-        if (LOC_NO_AUTOTAP.equals(outcome)) {
-            return "\n(Location could not be turned on - auto-tap off. "
-                    + "Above is the last known / cell location.)";
-        }
-        if (LOC_FAILED.equals(outcome)) {
-            return "\n(Location could not be turned on - switch tap failed. "
-                    + "Above is the last known / cell location.)";
-        }
-        return "";
+    /** SMS note when location could not be turned on, in the
+     * selected app language (v4.9.72). */
+    public static String locationOutcomeNote(Context ctx, String outcome) {
+        return RingLocGuard.outcomeNote(ctx, outcome);
     }
 
     /** Save a fix as the last-known place (same prefs the 15-min recorder uses). */
@@ -3916,7 +3922,10 @@ public class CommandEngine {
                 android.telephony.gsm.GsmCellLocation g = (android.telephony.gsm.GsmCellLocation) cl;
                 int lac = g.getLac(), cid = g.getCid();
                 if (lac >= 0 && cid >= 0) {
-                    return "Cell tower: " + (op != null ? op : "") + " LAC " + lac + " CID " + cid + " (look up at opencellid.org)";
+                    return RingLocGuard.t(ctx, "Cell tower: ", "মোবাইল টাওয়ার: ", "मोबाइल टावर: ")
+                            + (op != null ? op : "") + " LAC " + lac + " CID " + cid
+                            + RingLocGuard.t(ctx, " (look up at opencellid.org)",
+                                    " (opencellid.org-এ খুঁজে দেখো)", " (opencellid.org पर खोजो)");
                 }
             }
         } catch (Exception ignored) {}
@@ -3947,11 +3956,14 @@ public class CommandEngine {
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
                 int bat = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
                 String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-                String msg = "Black Mask AI Anti-theft: someone is trying to switch off your phone! / কেউ তোমার ফোন বন্ধ করার চেষ্টা করছে!"
-                        + (loc.isEmpty() ? "" : "\nLocation: " + loc)
-                        + locationOutcomeNote(outcome)
-                        + (bat >= 0 ? "\nBattery: " + bat + "%" : "")
-                        + "\nTime: " + time + " — Black Mask AI";
+                String msg = RingLocGuard.t(ctx,
+                        "Black Mask AI Anti-theft: someone is trying to switch off your phone!",
+                        "Black Mask AI অ্যান্টি-থেফট: কেউ তোমার ফোন বন্ধ করার চেষ্টা করছে!",
+                        "Black Mask AI एंटी-थेफ्ट: कोई आपका फोन बंद करने की कोशिश कर रहा है!")
+                        + RingLocGuard.locationLine(ctx, loc)
+                        + locationOutcomeNote(ctx, outcome)
+                        + RingLocGuard.batteryLine(ctx, bat)
+                        + RingLocGuard.timeLine(ctx);
                 sendSmsReported(ctx, num, msg, tag);
                 // Lock the phone now that the SMS is out.
                 new Handler(Looper.getMainLooper()).post(() ->
@@ -3974,9 +3986,16 @@ public class CommandEngine {
             p.edit().putLong("antitheft_last_boot", now).apply();
             String loc = locationLink(ctx);
             String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-            String msg = "Black Mask AI Anti-theft: your phone just restarted."
-                    + (loc.isEmpty() ? "\nLocation: not available — GPS off." : "\nLocation: " + loc)
-                    + "\nTime: " + time + " — Black Mask AI";
+            String msg = RingLocGuard.t(ctx,
+                    "Black Mask AI Anti-theft: your phone just restarted.",
+                    "Black Mask AI অ্যান্টি-থেফট: তোমার ফোন আবার চালু হয়েছে।",
+                    "Black Mask AI एंटी-थेफ्ट: आपका फोन फिर से चालू हुआ है।")
+                    + (loc.isEmpty()
+                        ? RingLocGuard.t(ctx, "\nLocation: not available - GPS off.",
+                                "\nলোকেশন: পাওয়া যায়নি - GPS বন্ধ।",
+                                "\nलोकेशन: नहीं मिला - GPS बंद है।")
+                        : RingLocGuard.locationLine(ctx, loc))
+                    + RingLocGuard.timeLine(ctx);
             sendSmsReported(ctx, num, msg, "BOOT");
         } catch (Exception ignored) {}
     }
@@ -3993,11 +4012,14 @@ public class CommandEngine {
         BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
         int bat = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
         String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-        String msg = "SOS! I need help! / আমার সাহায্য দরকার!"
-                + (loc.isEmpty() ? "" : "\nLocation: " + loc)
-                + (locOutcome == null ? "" : locationOutcomeNote(locOutcome))
-                + (bat >= 0 ? "\nBattery: " + bat + "%" : "")
-                + "\nTime: " + time + " — Black Mask AI";
+        String msg = RingLocGuard.t(ctx,
+                "SOS! I need help!",
+                "SOS! আমার সাহায্য দরকার!",
+                "SOS! मुझे मदद चाहिए!")
+                + RingLocGuard.locationLine(ctx, loc)
+                + (locOutcome == null ? "" : locationOutcomeNote(ctx, locOutcome))
+                + RingLocGuard.batteryLine(ctx, bat)
+                + RingLocGuard.timeLine(ctx);
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return -1;
         int sent = 0;
         for (String num : nums) {
@@ -4007,51 +4029,67 @@ public class CommandEngine {
         return sent;
     }
 
-    /** Ring the phone at full volume for 30 seconds, with a Stop action in the notification. */
-    public static void startRing(Context ctx) {
-        try {
-            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-            if (am != null) am.setStreamVolume(AudioManager.STREAM_ALARM,
-                    am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            stopRing();
-            currentRing = RingtoneManager.getRingtone(ctx, uri);
-            if (currentRing != null) currentRing.play();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> stopRing(), 30000);
-            // Notification with a Stop action, so the user can silence it early.
-            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    NotificationChannel ch = new NotificationChannel("jarvis_channel", "Black Mask AI",
-                            NotificationManager.IMPORTANCE_LOW);
-                    nm.createNotificationChannel(ch);
-                }
-                Intent stop = new Intent(ctx, JarvisService.class).setAction(JarvisService.ACTION_STOP_RING);
-                PendingIntent stopPi = PendingIntent.getService(ctx, 2, stop,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                        ? new Notification.Builder(ctx, "jarvis_channel")
-                        : new Notification.Builder(ctx);
-                b.setContentTitle("Black Mask AI")
-                        .setContentText("Your phone is ringing - tap Stop to silence it.")
-                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                        .addAction(new Notification.Action.Builder(
-                                android.R.drawable.ic_delete, "Stop", stopPi).build())
-                        .setAutoCancel(true);
-                nm.notify(2, b.build());
-            }
-        } catch (Exception ignored) {}
+    /** Voice/typed danger-alarm ask (v4.9.72). */
+    public static boolean isDangerAlarmAsk(String text, String rawLow, String t) {
+        if (rawLow.contains("danger alarm") || rawLow.contains("siren bajao")
+                || t.equals("danger alarm")) return true;
+        if ((text.contains("ডেঞ্জার") || text.contains("বিপদ"))
+                && (text.contains("অ্যালার্ম") || text.contains("বাজা"))) return true;
+        if ((text.contains("खतरे") || text.contains("खतरा") || text.contains("डेंजर"))
+                && (text.contains("अलार्म") || text.contains("बजा"))) return true;
+        return rawLow.contains("danger") && rawLow.contains("alarm");
     }
 
-    /** Stop the find-my-phone ring (also stops the anti-theft ring). */
+    /** Unified siren sounding (not the anti-theft ring). */
+    public static boolean isRinging() {
+        return DangerAlarm.isPlaying();
+    }
+
+    private static int savedRingVolume = -1;
+    private static Context ringCtx;
+
+    /** ONE loud siren (v4.9.72, Arif's correction: "Ring আর এলার্ম
+     * তো একইরকম তাহলে একটা এতে করে দাও"): BLACKMASK RING,
+     * BLACKMASK ALARM, voice ring/alarm and the Tools card all
+     * sound the same DangerAlarm siren - max alarm volume even
+     * when silent, vibration + flash strobe, lock-screen
+     * notification, auto-stop after 2 minutes. The anti-theft
+     * deterrent ring below stays separate (thief must not stop it
+     * with the volume keys). */
+    public static void startRing(Context ctx) {
+        ringCtx = ctx.getApplicationContext();
+        DangerAlarm.start(ctx);
+    }
+
+    /** Stop the unified siren (also stops the anti-theft ring). */
     public static void stopRing() {
+        DangerAlarm.stop();
+        stopRingInternal(true);
+    }
+
+    private static void stopRingInternal(boolean restoreVolume) {
         try {
             antiTheftRinging = false;
             ringHandler.removeCallbacksAndMessages(null);
             if (currentRing != null) {
                 currentRing.stop();
                 currentRing = null;
+            }
+            if (ringCtx != null) {
+                try {
+                    android.os.Vibrator v = (android.os.Vibrator)
+                            ringCtx.getSystemService(Context.VIBRATOR_SERVICE);
+                    if (v != null) v.cancel();
+                } catch (Exception ignored) {}
+                if (!DangerAlarm.isPlaying()) DangerAlarm.stopStrobe();
+                if (restoreVolume && savedRingVolume >= 0) {
+                    AudioManager am = (AudioManager)
+                            ringCtx.getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) {
+                        am.setStreamVolume(AudioManager.STREAM_ALARM, savedRingVolume, 0);
+                    }
+                    savedRingVolume = -1;
+                }
             }
         } catch (Exception ignored) {}
     }
@@ -4121,8 +4159,10 @@ public class CommandEngine {
             stopRing();
             Intent unlock = new Intent("com.blackmask.jarvis.ANTI_THEFT_UNLOCK");
             ctx.sendBroadcast(unlock);
-            sendSmsReported(ctx, sender,
+            sendSmsReported(ctx, sender, RingLocGuard.t(ctx,
                     "Black Mask AI: phone unlocked for 5 minutes. You can power it off now.",
+                    "Black Mask AI: ফোন ৫ মিনিটের জন্য আনলক হলো। এখন বন্ধ করতে পারো।",
+                    "Black Mask AI: फोन 5 मिनट के लिए अनलॉक हो गया। अब बंद कर सकते हो।"),
                     "UNLOCK");
         } catch (Exception ignored) {}
     }

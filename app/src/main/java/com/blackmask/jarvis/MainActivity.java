@@ -443,6 +443,16 @@ public class MainActivity extends Activity {
         View statusSaverBtn = findViewById(R.id.statusSaverBtn);
         statusSaverBtn.setOnClickListener(v -> startActivity(new Intent(this, StatusSaverActivity.class)));
 
+        // Danger alarm card (v4.9.72): safety control - tap starts
+        // the siren (loud even when silent), tap again stops it.
+        View dangerAlarmBtn = findViewById(R.id.dangerAlarmBtn);
+        if (dangerAlarmBtn != null) {
+            dangerAlarmBtn.setOnClickListener(v -> {
+                if (DangerAlarm.isPlaying()) DangerAlarm.stop();
+                else DangerAlarm.start(this);
+            });
+        }
+
 
         // Scheduled SMS card (v4.9.63): the form stays folded inside
         // its card so the Tools page reads as a simple list; tapping
@@ -558,6 +568,7 @@ public class MainActivity extends Activity {
 
         requestPermissionsIfNeeded();
         startBackgroundService();
+        maybeKeepAlivePrompt();
 
         // Restore chat history, or show the welcome message on first run.
         String history = prefs.getString(KEY_HISTORY, "");
@@ -905,6 +916,41 @@ public class MainActivity extends Activity {
     protected void onPause() {
         try { unregisterReceiver(logReceiver); } catch (Exception ignored) {}
         super.onPause();
+    }
+
+    /** One-time keep-alive prompt (v4.9.72): on Oppo/MIUI-class
+     * phones the battery killer stops BLACKMASK RING/LOC unless
+     * battery exemption + autostart are on. Ask once, in the
+     * selected app language, with a tap straight to the check page.
+     * Never nags again; the check page always shows the status. */
+    private void maybeKeepAlivePrompt() {
+        try {
+            if (prefs.getBoolean("keepalive_prompted", false)) return;
+            if (!RingLocGuard.isAggressiveBrand()) return;
+            android.os.PowerManager pm =
+                    (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+            prefs.edit().putBoolean("keepalive_prompted", true).apply();
+            String brand = RingLocGuard.brandName();
+            new AlertDialog.Builder(this)
+                    .setTitle(RingLocGuard.t(this,
+                            "Keep RING/LOC working on " + brand,
+                            brand + " ফোনে RING/LOC চালু রাখো",
+                            brand + " फोन पर RING/LOC चालू रखो"))
+                    .setMessage(RingLocGuard.t(this,
+                            brand + " kills background apps, so BLACKMASK RING/LOC may not work. Open the check page and turn on Battery (no restrictions) and Autostart - then it works even when the app is closed.",
+                            brand + " ব্যাকগ্রাউন্ড অ্যাপ মেরে ফেলে, তাই BLACKMASK RING/LOC কাজ নাও করতে পারে। চেক পেজ খুলে ব্যাটারি (কোনো সীমা নেই) আর অটোস্টার্ট চালু করো - তাহলে অ্যাপ বন্ধ থাকলেও কাজ করবে।",
+                            brand + " बैकग्राउंड ऐप्स को मार देता है, इसलिए BLACKMASK RING/LOC काम नहीं कर सकता। जांच पेज खोलकर बैटरी (कोई सीमा नहीं) और ऑटोस्टार्ट चालू करो - फिर ऐप बंद होने पर भी काम करेगा।"))
+                    .setPositiveButton(RingLocGuard.t(this,
+                            "Open check page", "চেক পেজ খোলো", "जांच पेज खोलो"),
+                            (d, w) -> {
+                                try { startActivity(new Intent(this, AntiTheftCheckActivity.class)); }
+                                catch (Exception ignored) {}
+                            })
+                    .setNegativeButton(RingLocGuard.t(this,
+                            "Later", "পরে", "बाद में"), null)
+                    .show();
+        } catch (Exception ignored) {}
     }
 
     private void requestPermissionsIfNeeded() {

@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.71</string>
+    <string name="footer">Black Mask AI  •  v4.9.72</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -327,6 +327,8 @@
     <string name="tools_section_tools">सभी टूल्स</string>
     <string name="tools_status_desc">WhatsApp स्टेटस फोटो-वीडियो गैलरी में सेव करो</string>
     <string name="tools_memory_desc">AI जो याद रखा है देखो, जोड़ो, मिटाओ</string>
+    <string name="tools_alarm_name">ज़ोर का अलार्म / Ring</string>
+    <string name="tools_alarm_desc">साइलेंट होने पर भी ज़ोर से सायरन, BLACKMASK RING/ALARM SMS से भी बजेगा - दबाने पर बजेगा, फिर दबाने पर रुकेगा</string>
     <string name="tools_sms_name">समय पर SMS</string>
     <string name="tools_sms_desc">नंबर और समय चुनो — SMS खुद चला जाएगा</string>
     <string name="tools_quick_desc">एक पर दबाते ही वो काम हो जाएगा</string>

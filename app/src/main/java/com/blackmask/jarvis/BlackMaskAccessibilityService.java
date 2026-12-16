@@ -226,6 +226,17 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         try {
+            // Volume press silences the find-my-phone ring / danger
+            // alarm (v4.9.72) - but never the anti-theft ring, which
+            // a thief must not be able to stop. Observed, not consumed.
+            if ((event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP)
+                    && event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getRepeatCount() == 0
+                    && (DangerAlarm.isPlaying() || CommandEngine.isRinging())) {
+                DangerAlarm.stop();
+                CommandEngine.stopRing();
+            }
             if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                     volDownSince = SystemClock.uptimeMillis();

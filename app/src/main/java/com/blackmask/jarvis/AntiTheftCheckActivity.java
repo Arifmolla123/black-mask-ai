@@ -46,7 +46,7 @@ public class AntiTheftCheckActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
-        lang = CommandEngine.getPreferredLang(this);
+        lang = RingLocGuard.appLang(this); // selected APP language (v4.9.72)
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Color.parseColor("#12151B"));
         list = new LinearLayout(this);
@@ -73,15 +73,15 @@ public class AntiTheftCheckActivity extends Activity {
     private void buildRows() {
         list.removeAllViews();
         TextView title = new TextView(this);
-        title.setText(t("Anti-theft check", "অ্যান্টি-থেফট চেক", "एंटी-थेफ्ट जांच"));
+        title.setText(t("Anti-theft + RING/LOC check", "অ্যান্টি-থেফট + RING/LOC চেক", "एंटी-थेफ्ट + RING/LOC जांच"));
         title.setTextSize(20);
         title.setTextColor(Color.parseColor("#FFFFFF"));
         title.setPadding(0, 0, 0, 8);
         list.addView(title);
         TextView sub = new TextView(this);
-        sub.setText(t("Everything below must be on, or anti-theft stays silent.",
-                "নিচের সবগুলো চালু থাকতে হবে, নাহলে অ্যান্টি-থেফট চুপচাপ থাকবে।",
-                "नीचे दी गई सभी चीज़ें चालू होनी चाहिए, नहीं तो एंटी-थेफ्ट चुप रहेगा।"));
+        sub.setText(t("Everything below must be on, or anti-theft and BLACKMASK RING/LOC stay silent - on Oppo and similar phones especially.",
+                "নিচের সবগুলো চালু থাকতে হবে, নাহলে অ্যান্টি-থেফট আর BLACKMASK RING/LOC চুপচাপ থাকবে - বিশেষ করে Oppo-র মতো ফোনে।",
+                "नीचे दी गई सभी चीज़ें चालू होनी चाहिए, नहीं तो एंटी-थेफ्ट और BLACKMASK RING/LOC चुप रहेंगे - खासकर Oppo जैसे फोन पर।"));
         sub.setTextSize(13);
         sub.setTextColor(Color.parseColor("#C3CEDD"));
         sub.setPadding(0, 0, 0, 24);
@@ -166,16 +166,79 @@ public class AntiTheftCheckActivity extends Activity {
                     v -> openAutostartSettings());
         }
 
-        // 6. SMS permission.
-        boolean smsOk = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
-        addRow(t("SMS permission", "SMS অনুমতি", "SMS अनुमति"),
-                t("The location SMS and remote commands need it.",
-                        "লোকেশন SMS আর রিমোট কমান্ডের জন্য এটা লাগে।",
-                        "लोकेशन SMS और रिमोट कमांड के लिए यह चाहिए।"),
-                smsOk,
+        // 6. SMS permissions, separate rows (v4.9.72): receive is
+        // what lets RING/LOC commands arrive at all on Oppo.
+        addRow(t("SMS receive permission", "SMS পাওয়ার অনুমতি", "SMS पाने की अनुमति"),
+                t("Without it BLACKMASK RING/LOC never reaches the app.",
+                        "এটা না থাকলে BLACKMASK RING/LOC অ্যাপে পৌঁছাবেই না।",
+                        "इसके बिना BLACKMASK RING/LOC ऐप तक पहुँचेगा ही नहीं।"),
+                checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED,
                 t("Allow", "অনুমতি দাও", "अनुमति दें"),
-                v -> requestPermissions(new String[]{Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS}, REQ_SMS_PERM));
+                v -> requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, REQ_SMS_PERM));
+        addRow(t("SMS send permission", "SMS পাঠানোর অনুমতি", "SMS भेजने की अनुमति"),
+                t("The LOC reply and alert SMS need it.",
+                        "LOC-এর উত্তর আর অ্যালার্ট SMS-এর জন্য এটা লাগে।",
+                        "LOC जवाब और अलर्ट SMS के लिए यह चाहिए।"),
+                checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED,
+                t("Allow", "অনুমতি দাও", "अनुमति दें"),
+                v -> requestPermissions(new String[]{Manifest.permission.SEND_SMS}, REQ_SMS_PERM));
+
+        // 6b. Location permission (LOC reply).
+        addRow(t("Location permission", "লোকেশন অনুমতি", "लोकेशन अनुमति"),
+                t("BLACKMASK LOC and SOS send this phone's place.",
+                        "BLACKMASK LOC আর SOS এই ফোনের জায়গা পাঠায়।",
+                        "BLACKMASK LOC और SOS इस फोन की जगह भेजते हैं।"),
+                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+                t("Allow", "অনুমতি দাও", "अनुमति दें"),
+                v -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_SMS_PERM));
+
+        // 6c. Notifications (ring/alarm must show over the lock screen).
+        boolean notifOk = true;
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            notifOk = nm != null && nm.areNotificationsEnabled();
+            if (Build.VERSION.SDK_INT >= 33) {
+                notifOk = notifOk && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                        == PackageManager.PERMISSION_GRANTED;
+            }
+        } catch (Exception ignored) {}
+        addRow(t("Notifications", "নোটিফিকেশন", "नोटिफिकेशन"),
+                t("The ring and danger alarm show over the lock screen.",
+                        "রিং আর ডেঞ্জার অ্যালার্ম লক স্ক্রিনের উপরে দেখায়।",
+                        "रिंग और खतरे का अलार्म लॉक स्क्रीन के ऊपर दिखता है।"),
+                notifOk,
+                t("Allow", "অনুমতি দাও", "अनुमति दें"),
+                v -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_SMS_PERM);
+                        } else {
+                            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                            startActivity(i);
+                        }
+                    } catch (Exception ignored) {}
+                });
+
+        // 6d. RING / LOC / ALARM toggles + last command result.
+        // One unified loud alarm (v4.9.72): RING and ALARM are the
+        // same siren, one toggle controls both SMS commands.
+        addToggleRow("auto_ring",
+                t("BLACKMASK RING / ALARM (loud alarm)", "BLACKMASK RING / ALARM (জোরে অ্যালার্ম)", "BLACKMASK RING / ALARM (ज़ोर का अलार्म)"),
+                t("SMS from another phone sounds the loud siren on this phone, even when silent.",
+                        "অন্য ফোন থেকে SMS পাঠালে সাইলেন্ট থাকলেও এই ফোনে জোরে সাইরেন বাজবে।",
+                        "दूसरे फोन से SMS भेजने पर साइलेंट होने पर भी इस फोन पर ज़ोर से सायरन बजेगा।"));
+        String last = RingLocGuard.lastCommandLine(this);
+        addRow(t("Last RING/LOC/ALARM command", "শেষ RING/LOC/ALARM কমান্ড", "आखिरी RING/LOC/ALARM कमांड"),
+                last.isEmpty()
+                        ? t("None received yet. Send BLACKMASK RING from another phone to test.",
+                            "এখনো কোনোটা আসেনি। অন্য ফোন থেকে BLACKMASK RING পাঠিয়ে পরীক্ষা করো।",
+                            "अभी कोई नहीं आया। दूसरे फोन से BLACKMASK RING भेजकर जांचो।")
+                        : last,
+                !last.isEmpty(),
+                null, null);
 
         // 7. Trusted number.
         String num = prefs.getString("antitheft_num", "");
@@ -217,19 +280,12 @@ public class AntiTheftCheckActivity extends Activity {
     /** Brands whose skins kill background services aggressively
      * (v4.9.55): they need the autostart row above. */
     private static boolean isOemBrand() {
-        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ENGLISH);
-        for (String b : new String[]{"oppo", "realme", "oneplus", "vivo", "iqoo",
-                "xiaomi", "redmi", "poco", "samsung", "huawei", "honor", "asus"}) {
-            if (m.contains(b)) return true;
-        }
-        return false;
+        return RingLocGuard.isAggressiveBrand();
     }
 
     /** "oppo" -> "Oppo" for the row title. */
     private static String brandName() {
-        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
-        if (m.isEmpty()) return "OEM";
-        return Character.toUpperCase(m.charAt(0)) + m.substring(1);
+        return RingLocGuard.brandName();
     }
 
     /** Open the OEM autostart list (v4.9.55). Each skin hides it in a
@@ -237,40 +293,52 @@ public class AntiTheftCheckActivity extends Activity {
      * known one, then fall back to this app's details page where the
      * battery/autostart switches also live on many phones. */
     private void openAutostartSettings() {
-        String[][] known = {
-                // Oppo / Realme / OnePlus (ColorOS)
-                {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
-                {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
-                {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
-                {"com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"},
-                // Xiaomi / Redmi / Poco
-                {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
-                // Vivo / iQOO
-                {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
-                {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
-                // Huawei / Honor
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
-                // Samsung (Device care battery list)
-                {"com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"},
-                // Asus
-                {"com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"},
-        };
-        for (String[] c : known) {
-            try {
-                Intent i = new Intent();
-                i.setComponent(new ComponentName(c[0], c[1]));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                return;
-            } catch (Exception ignored) {}
-        }
-        // Fallback: this app's details page.
-        try {
-            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        } catch (Exception ignored) {}
+        RingLocGuard.openAutostartSettings(this);
+    }
+
+    /** Automation toggle row (RING/LOC/ALARM): tap flips it. */
+    private void addToggleRow(String key, String title, String hint) {
+        boolean on = prefs.getBoolean(key, true);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, 0, 0, 28);
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(15);
+        tv.setTextColor(Color.parseColor("#FFFFFF"));
+        row.addView(tv);
+        TextView st = new TextView(this);
+        st.setText(on ? t("✓ On", "✓ চালু আছে", "✓ चालू है")
+                : t("✗ Off - the SMS command will do nothing",
+                        "✗ বন্ধ আছে - SMS কমান্ডে কিছু হবে না",
+                        "✗ बंद है - SMS कमांड से कुछ नहीं होगा"));
+        st.setTextSize(13);
+        st.setTextColor(on ? Color.parseColor("#2ECC71") : Color.parseColor("#FF2A3C"));
+        st.setPadding(0, 4, 0, 0);
+        row.addView(st);
+        TextView h = new TextView(this);
+        h.setText(hint);
+        h.setTextSize(12);
+        h.setTextColor(Color.parseColor("#C3CEDD"));
+        h.setPadding(0, 4, 0, 0);
+        row.addView(h);
+        Button b = new Button(this);
+        b.setText(on ? t("Turn off", "বন্ধ করো", "बंद करें") : t("Turn on", "চালু করো", "चालू करें"));
+        b.setBackgroundResource(R.drawable.btn_dark);
+        b.setTextColor(Color.parseColor("#FF2A3C"));
+        b.setOnClickListener(v -> {
+            boolean next = !prefs.getBoolean(key, true);
+            SharedPreferences.Editor e = prefs.edit().putBoolean(key, next);
+            if ("auto_ring".equals(key)) e.putBoolean("auto_alarm", next);
+            e.apply();
+            buildRows();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 10;
+        b.setLayoutParams(lp);
+        row.addView(b);
+        list.addView(row);
     }
 
     /** A row whose state cannot be read automatically (autostart):

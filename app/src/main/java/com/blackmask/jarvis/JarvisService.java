@@ -152,6 +152,9 @@ public class JarvisService extends Service {
 
     public static final String ACTION_SOS_SHAKE = "com.blackmask.jarvis.SOS_SHAKE";
     public static final String ACTION_SEND_LOCATION = "com.blackmask.jarvis.SEND_LOCATION";
+    public static final String ACTION_RING = "com.blackmask.jarvis.RING";
+    public static final String ACTION_ALARM = "com.blackmask.jarvis.ALARM";
+    public static final String ACTION_STOP_ALARM = "com.blackmask.jarvis.STOP_ALARM";
 
     // Emergency SOS: shake the phone 3 times within 3 seconds and an SOS SMS
     // with the location goes to the emergency contacts (picked in Settings).
@@ -436,6 +439,13 @@ public class JarvisService extends Service {
                 // (v4.9.65) While reading/speaking, the first tap
                 // ONLY stops - it must not start Live/listen, and
                 // the delayed reading queue must not restart after.
+                if (DangerAlarm.isPlaying() || CommandEngine.isRinging()) {
+                    // Orb/bubble tap silences the danger alarm / ring.
+                    DangerAlarm.stop();
+                    CommandEngine.stopRing();
+                    toastMain("থামলাম");
+                    return START_STICKY;
+                }
                 if (readingOrSpeaking()) {
                     boolean wasLiveReading = CommandEngine.liveReadingActive;
                     stopSpeechNow();
@@ -503,19 +513,41 @@ public class JarvisService extends Service {
             } else if (ACTION_SOS_SHAKE.equals(a)) {
                 updateSosShake();
             } else if (ACTION_SEND_LOCATION.equals(a)) {
-                // "BLACKMASK LOC" reply (v4.9.10): turn Location on first
-                // if it is off, wait for a fresh fix, then reply by SMS.
+                // "BLACKMASK LOC" reply: turn Location on first if it
+                // is off, wait for a fresh fix, then ALWAYS reply by
+                // SMS in the selected app language (v4.9.72).
                 String to = intent.getStringExtra("loc_to");
                 if (to != null && !to.isEmpty()) {
                     CommandEngine.withFreshLocation(this, 15000, outcome -> {
                         String loc = CommandEngine.locationLink(this);
-                        String msg = loc.isEmpty()
-                                ? "Black Mask AI: ফোনের লোকেশন পাওয়া যায়নি — GPS চালু করো।"
-                                : "Black Mask AI: আমি এখানে আছি: " + loc
-                                        + CommandEngine.locationOutcomeNote(outcome);
-                        CommandEngine.sendSmsReported(this, to, msg, "LOC");
+                        boolean ok = CommandEngine.sendSmsReported(this, to,
+                                RingLocGuard.locSms(this, loc, outcome), "LOC");
+                        RingLocGuard.record(this, "LOC", ok
+                                ? "reply SMS sent (" + outcome + ")"
+                                : "reply SMS failed - SEND_SMS permission?");
                     });
                 }
+            } else if (ACTION_RING.equals(a)) {
+                // "BLACKMASK RING" in the foreground service, so the
+                // ring survives OEM background killing (v4.9.72).
+                String from = intent.getStringExtra("cmd_from");
+                CommandEngine.startRing(this);
+                RingLocGuard.record(this, "RING", "ringing now");
+                if (from != null && !from.isEmpty()) {
+                    CommandEngine.sendSmsReported(this, from,
+                            RingLocGuard.ringConfirmSms(this), "RING");
+                }
+            } else if (ACTION_ALARM.equals(a)) {
+                // "BLACKMASK ALARM": danger siren (v4.9.72).
+                String from = intent.getStringExtra("cmd_from");
+                DangerAlarm.start(this);
+                RingLocGuard.record(this, "ALARM", "siren sounding");
+                if (from != null && !from.isEmpty()) {
+                    CommandEngine.sendSmsReported(this, from,
+                            RingLocGuard.alarmConfirmSms(this), "ALARM");
+                }
+            } else if (ACTION_STOP_ALARM.equals(a)) {
+                DangerAlarm.stop();
             }
         }
         return START_STICKY;

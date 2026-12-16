@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.71</string>
+    <string name="footer">Black Mask AI  •  v4.9.72</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -327,6 +327,8 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_section_tools">ALL TOOLS</string>
     <string name="tools_status_desc">Save WhatsApp status photos and videos to your gallery</string>
     <string name="tools_memory_desc">See, add or delete what the AI remembers for you</string>
+    <string name="tools_alarm_name">Loud alarm / Ring</string>
+    <string name="tools_alarm_desc">Loud siren even when silent, also by BLACKMASK RING/ALARM SMS - tap to start, tap again to stop</string>
     <string name="tools_sms_name">SMS at a set time</string>
     <string name="tools_sms_desc">Pick a number and time — the SMS sends itself</string>
     <string name="tools_quick_desc">Tap one and that work happens right away</string>

@@ -23,8 +23,13 @@ import java.util.regex.Pattern;
 
 /**
  * SMS automation (each has an on/off toggle in Settings, AUTOMATION):
- * - "BLACKMASK RING" -> ring loudly 30s (find my phone)
+ * - "BLACKMASK RING" -> ring loudly 60s (find my phone)
  * - "BLACKMASK LOC" -> reply with a Google Maps link (find my phone's location)
+ * - "BLACKMASK ALARM" -> danger siren, loud even when silent (v4.9.72)
+ * Parsing is tolerant (BLACK MASK RING, extra spaces/text) and the
+ * work is handed to the FOREGROUND service: running it inside the
+ * broadcast let Oppo/MIUI kill the process, and plain startService
+ * from the background throws on Android 8+ (v4.9.72).
  * - "BLACKMASK SCROLL DOWN/UP" -> scroll the screen (from another phone)
  * - Any SMS with an OTP -> copy it to the clipboard + notify
  */
@@ -62,28 +67,46 @@ public class SmsReceiver extends BroadcastReceiver {
                         .putString("last_sms_from", sender != null ? sender : "")
                         .putBoolean("last_sms_blackmask", low.contains("blackmask")).apply();
             } catch (Exception ignored) {}
-            if (low.contains("blackmask ring")) {
-                if (p.getBoolean("auto_ring", true)) CommandEngine.startRing(context);
+            String cmd = RingLocGuard.parseCommand(text);
+            if ("ring".equals(cmd)) {
+                if (p.getBoolean("auto_ring", true)) {
+                    startViaService(context, JarvisService.ACTION_RING, sender, "RING");
+                } else {
+                    RingLocGuard.record(context, "RING", "received, but RING toggle is off");
+                }
                 return;
             }
-            if (low.contains("blackmask loc")) {
-                if (p.getBoolean("auto_loc", true) && sender != null) sendLocation(context, sender);
+            if ("alarm".equals(cmd)) {
+                if (p.getBoolean("auto_alarm", true)) {
+                    startViaService(context, JarvisService.ACTION_ALARM, sender, "ALARM");
+                } else {
+                    RingLocGuard.record(context, "ALARM", "received, but ALARM toggle is off");
+                }
                 return;
             }
-            if (low.contains("blackmask scroll")) {
+            if ("loc".equals(cmd)) {
+                if (p.getBoolean("auto_loc", true) && sender != null) {
+                    sendLocation(context, sender);
+                } else {
+                    RingLocGuard.record(context, "LOC", "received, but LOC toggle is off");
+                }
+                return;
+            }
+            if ("scroll".equals(cmd)) {
                 if (low.contains("up")) BlackMaskAccessibilityService.doGlobal("scroll_up");
                 else BlackMaskAccessibilityService.doGlobal("scroll_down");
                 return;
             }
             // Anti-theft (v4.9.8): "BLACKMASK UNLOCK" from the trusted number
             // unlocks the phone for 5 minutes (forgot PIN). "BLACKMASK STOP"
-            // silences the anti-theft ring.
-            if (low.contains("blackmask unlock")) {
+            // silences the anti-theft ring (and RING / danger alarm).
+            if ("unlock".equals(cmd)) {
                 CommandEngine.remoteUnlock(context, sender);
                 return;
             }
-            if (low.contains("blackmask stop")) {
+            if ("stop".equals(cmd)) {
                 CommandEngine.stopRingIfTrusted(context, sender);
+                if (CommandEngine.isTrustedSender(context, sender)) DangerAlarm.stop();
                 return;
             }
             // OTP auto-copy.
@@ -106,25 +129,64 @@ public class SmsReceiver extends BroadcastReceiver {
         return m.find() ? m.group(1) : null;
     }
 
+    /** Hand RING/ALARM to the foreground service so Oppo/MIUI cannot
+     * kill the process mid-ring. If the service cannot start at all
+     * (force-stopped app), do it here as a last resort. */
+    private void startViaService(Context context, String action, String sender, String tag) {
+        try {
+            Intent i = new Intent(context, JarvisService.class)
+                    .setAction(action)
+                    .putExtra("cmd_from", sender);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i);
+            } else {
+                context.startService(i);
+            }
+            RingLocGuard.record(context, tag, "received, handed to service");
+            return;
+        } catch (Exception e) {
+            RingLocGuard.record(context, tag, "service start failed: " + e.getClass().getSimpleName());
+        }
+        try {
+            if (JarvisService.ACTION_ALARM.equals(action)) DangerAlarm.start(context);
+            else CommandEngine.startRing(context);
+            if (sender != null) {
+                CommandEngine.sendSmsReported(context, sender,
+                        JarvisService.ACTION_ALARM.equals(action)
+                                ? RingLocGuard.alarmConfirmSms(context)
+                                : RingLocGuard.ringConfirmSms(context), tag);
+            }
+        } catch (Exception ignored) {}
+    }
+
     /** Reply to the sender with the phone's location as a Maps link.
-     * Handed to the foreground service: a fresh GPS fix can take up to
-     * 15s (location is turned on first if it is off), longer than a
-     * broadcast may run. If the service is not running (app
-     * force-stopped), reply at once with the saved place instead. */
+     * Handed to the foreground service (startForegroundService -
+     * plain startService from a background broadcast throws on
+     * Android 8+, which is why LOC silently failed on Oppo): a fresh
+     * GPS fix can take up to 15s, longer than a broadcast may run.
+     * If the service cannot start, reply at once with the saved
+     * place. The reply ALWAYS goes out, in the selected language. */
     private void sendLocation(Context context, String to) {
         try {
             Intent i = new Intent(context, JarvisService.class)
                     .setAction(JarvisService.ACTION_SEND_LOCATION)
                     .putExtra("loc_to", to);
-            context.startService(i);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i);
+            } else {
+                context.startService(i);
+            }
+            RingLocGuard.record(context, "LOC", "received, handed to service");
             return;
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            RingLocGuard.record(context, "LOC", "service start failed: " + e.getClass().getSimpleName());
+        }
         try {
             String loc = CommandEngine.locationLink(context);
-            String msg = loc.isEmpty()
-                    ? "Black Mask AI: ফোনের লোকেশন পাওয়া যায়নি — GPS চালু করো।"
-                    : "Black Mask AI: আমি এখানে আছি: " + loc;
-            CommandEngine.sendSmsReported(context, to, msg, "LOC");
+            boolean ok = CommandEngine.sendSmsReported(context, to,
+                    RingLocGuard.locSms(context, loc, null), "LOC");
+            RingLocGuard.record(context, "LOC",
+                    ok ? "reply SMS sent (fallback)" : "reply SMS failed - SEND_SMS permission?");
         } catch (Exception ignored) {}
     }
 

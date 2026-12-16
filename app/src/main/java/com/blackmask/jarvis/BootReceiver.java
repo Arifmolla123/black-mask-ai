@@ -12,14 +12,20 @@ import android.os.Build;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+        String a = intent.getAction();
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a)
+                || "android.intent.action.QUICKBOOT_POWERON".equals(a)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             // Morning briefing again after a reboot, if it was on.
             if (context.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getBoolean("briefing", false)) {
                 CommandEngine.setMorningBriefing(context, true);
             }
             // Anti-theft (v4.9.7): after a restart the phone comes back
             // locked - quietly send its location to the trusted number.
-            CommandEngine.sendAntiTheftBootSms(context);
+            // (Not after an app update - that is not a restart.)
+            if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
+                CommandEngine.sendAntiTheftBootSms(context);
+            }
             Intent service = new Intent(context, JarvisService.class);
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
