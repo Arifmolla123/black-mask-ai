@@ -178,6 +178,37 @@ public class GeminiLiveVoice {
         end(appCtx.getString(R.string.live_off));
     }
 
+    /** Drop buffered playback audio now (stop reading mid-turn,
+     * v4.9.65). The session stays alive. */
+    public void flushPlayback() {
+        try {
+            if (track != null) {
+                track.pause();
+                track.flush();
+                track.play();
+            }
+        } catch (Exception ignored) {}
+        flushOutLog();
+    }
+
+    /** Send a text instruction into the Live session (v4.9.65),
+     * e.g. screen text for the Live voice to read aloud. */
+    public boolean sendText(String text) {
+        if (!running || ws == null || text == null || text.isEmpty()) return false;
+        try {
+            JSONObject part = new JSONObject().put("text", text);
+            JSONArray parts = new JSONArray().put(part);
+            JSONObject turn = new JSONObject().put("role", "user").put("parts", parts);
+            JSONArray turns = new JSONArray().put(turn);
+            JSONObject cc = new JSONObject().put("turns", turns).put("turnComplete", true);
+            JSONObject msg = new JSONObject().put("clientContent", cc);
+            ws.sendText(msg.toString());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void end(String reason) {
         if (!finished.compareAndSet(false, true)) return;
         running = false;
@@ -261,12 +292,12 @@ public class GeminiLiveVoice {
         return "{\"setup\":{"
                 + "\"model\":\"models/" + model + "\","
                 + "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"" + LIVE_VOICE + "\"}}}},"
-                + "\"systemInstruction\":{\"parts\":[{\"text\":\"You are Black Mask AI, a friendly voice assistant on the user's Android phone. You were made by Arif. If anyone asks who made you, say Arif made you. Speak naturally in the language the user speaks - Bengali, Hindi or English. Keep replies short, one or two sentences. To do things on the phone - call someone, send a message, open an app, turn the flashlight on or off, set a reminder, check the weather or the time - use the run_command tool with the exact command, for example 'call Arif', 'open youtube', 'flashlight on'. Use open_app only to open apps and search only to search. Never say you cannot do a phone action - run it with run_command.\"}]},"
+                + "\"systemInstruction\":{\"parts\":[{\"text\":\"You are Black Mask AI, a friendly voice assistant on the user's Android phone. You were made by Arif. If anyone asks who made you, say Arif made you. Speak naturally in the language the user speaks - Bengali, Hindi or English. Keep replies short, one or two sentences. To do things on the phone - call someone, send a message, open an app, turn the flashlight on or off, set a reminder, check the weather or the time - use the run_command tool with the exact command, for example 'call Arif', 'open youtube', 'flashlight on'. Use open_app only to open apps and search only to search. Never say you cannot do a phone action - run it with run_command. If the user asks you to read the screen (in any language, e.g. স্ক্রিনটা পড়ো), call run_command with command 'read screen'; the tool result contains the exact screen text - read it aloud verbatim, in order, without summarizing or adding anything, in the language of the text. If the user says stop, thamo or থামো while you are reading or speaking, immediately call run_command with command 'stop' and then say only: থামলাম।\"}]},"
                 + "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{},"
                 + "\"tools\":[{\"functionDeclarations\":["
                 + "{\"name\":\"open_app\",\"description\":\"Open an app on the phone by name, for example YouTube, WhatsApp, Telegram, Settings, Camera.\",\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"app\":{\"type\":\"STRING\",\"description\":\"The app name the user said.\"}},\"required\":[\"app\"]}},"
                 + "{\"name\":\"search\",\"description\":\"Search YouTube or Google for something.\",\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"query\":{\"type\":\"STRING\"},\"target\":{\"type\":\"STRING\",\"description\":\"youtube or google\"}},\"required\":[\"query\"]}},"
-                + "{\"name\":\"run_command\",\"description\":\"Do anything on the phone the user asked for: call someone, send an SMS or WhatsApp message, turn the flashlight on or off, set a reminder or alarm, check weather, time or battery, or any other phone action. Pass the exact command in plain words.\",\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"command\":{\"type\":\"STRING\",\"description\":\"The exact command, for example 'call Arif', 'send sms to Maa I am coming home', 'flashlight on', 'set reminder 8pm call Baba'.\"}},\"required\":[\"command\"]}}"
+                + "{\"name\":\"run_command\",\"description\":\"Do anything on the phone the user asked for: call someone, send an SMS or WhatsApp message, turn the flashlight on or off, set a reminder or alarm, check weather, time or battery, or any other phone action. Pass the exact command in plain words. For reading the screen aloud pass 'read screen'; for stopping speech pass 'stop'.\",\"parameters\":{\"type\":\"OBJECT\",\"properties\":{\"command\":{\"type\":\"STRING\",\"description\":\"The exact command, for example 'call Arif', 'send sms to Maa I am coming home', 'flashlight on', 'set reminder 8pm call Baba'.\"}},\"required\":[\"command\"]}}"
                 + "]}]}}";
     }
 

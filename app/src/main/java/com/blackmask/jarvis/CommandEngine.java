@@ -96,6 +96,39 @@ public class CommandEngine {
      * "থামো / stop" stops the reading instead of pausing music. */
     public static volatile boolean screenReadingActive = false;
 
+    /** True while the Live voice is reading the screen (v4.9.65). */
+    public static volatile boolean liveReadingActive = false;
+
+    /** True only while a Live run_command tool call is being handled
+     * on the Live thread, so read-screen can return the text to the
+     * Live voice instead of speaking it with local TTS. */
+    public static volatile boolean liveToolCallInProgress = false;
+
+    /** Stop words in every language Arif uses. Only treated as a
+     * speech stop while something is actually speaking/reading, so
+     * "বন্ধ করো" keeps its other meanings the rest of the time. */
+    public static boolean isStopWord(String raw) {
+        if (raw == null) return false;
+        String r = raw.toLowerCase(java.util.Locale.ROOT).trim()
+                .replaceAll("[।.!?]+$", "").trim();
+        switch (r) {
+            case "থামো": case "থামাও": case "থাম": case "বন্ধ করো":
+            case "বন্ধ": case "পড়া বন্ধ করো": case "স্ক্রিন পড়া বন্ধ করো":
+            case "stop": case "stop reading": case "stop speaking":
+            case "pause": case "रुको": case "रोको": case "बंद करो":
+            case "thamo": case "thamao": case "bondho koro":
+            case "bondho": case "ruko": case "roko":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public static boolean speechOrReadingActive() {
+        return screenReadingActive || liveReadingActive
+                || JarvisService.isSpeechActive();
+    }
+
     public interface Reply {
         void say(String text);
     }
@@ -751,6 +784,28 @@ public class CommandEngine {
         // split, and before everything else so no other branch
         // (search / play / message) can swallow it.
         String rawLow = text.toLowerCase(Locale.ENGLISH).trim();
+        // Stop FIRST (v4.9.65): "পড়া বন্ধ করো" contains the read
+        // words, so checking read-screen first restarted reading
+        // instead of stopping it. Any stop word, in any path
+        // (voice, typed, Live run_command), while speech/reading
+        // is active stops everything immediately.
+        if (isStopWord(text) && speechOrReadingActive()) {
+            boolean wasLive = liveReadingActive;
+            screenReadingActive = false;
+            liveReadingActive = false;
+            JarvisService.stopSpeaking(ctx);
+            JarvisService.flushLivePlayback();
+            if (liveToolCallInProgress) {
+                reply.say("Stopped reading. Say only: থামলাম।");
+            } else if (wasLive && JarvisService.liveRunning) {
+                reply.say(loc(lang, "Okay, stopped.", "ঠিক আছে, থামলাম।",
+                        "ठीक है, रुक गया।"));
+            } else {
+                reply.say(loc(lang, "Okay, stopped.", "ঠিক আছে, থামলাম।",
+                        "ठीक है, रुक गया।"));
+            }
+            return true;
+        }
         boolean readScreen = t.equals("read screen") || t.startsWith("read screen ")
                 || (text.contains("স্ক্রিন") && text.contains("পড়"))
                 || (text.contains("स्क्रीन") && text.contains("पढ़"))
@@ -761,21 +816,6 @@ public class CommandEngine {
             readScreenAloud(ctx, lang, reply);
             return true;
         }
-        // "থামো / stop" while reading: stop the voice. When not
-        // reading, the words keep their old meanings (pause music).
-        boolean stopWord = t.equals("stop") || t.equals("stop reading")
-                || rawLow.equals("থামো") || rawLow.equals("थामो")
-                || (screenReadingActive
-                    && (t.equals("pause") || rawLow.equals("रुको")
-                        || rawLow.equals("ruko")));
-        if (stopWord && screenReadingActive) {
-            screenReadingActive = false;
-            JarvisService.stopSpeaking(ctx);
-            reply.say(loc(lang, "Okay, stopped.", "ঠিক আছে, থামলাম।",
-                    "ठीक है, रुक गया।"));
-            return true;
-        }
-
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
         // in order. Skipped for message commands - their text may
         // contain a connector word ("আর") that is not a step.
@@ -3764,16 +3804,56 @@ public class CommandEngine {
             return;
         }
         // Cap the reading so a huge page does not talk forever.
+        // Live voice gets a shorter first chunk (v4.9.65): a model
+        // turn cannot reliably speak 4000 characters verbatim.
+        boolean live = JarvisService.liveRunning && JarvisService.liveReady;
+        int charCap = live ? 2000 : 4000;
         boolean truncated = false;
         List<String> capped = new ArrayList<>();
         int chars = 0;
         for (String it : items) {
-            if (capped.size() >= 60 || chars + it.length() > 4000) {
+            if (capped.size() >= 60 || chars + it.length() > charCap) {
                 truncated = true;
                 break;
             }
             capped.add(it);
             chars += it.length();
+        }
+        if (live) {
+            // The voice Arif talks with reads it (v4.9.65): hand the
+            // exact text to the Live voice, no local TTS, no double
+            // voice. Password items are already masked labels only.
+            StringBuilder sb = new StringBuilder();
+            sb.append("Read the following screen text aloud NOW, in your own voice, ")
+              .append("exactly as written, in order, without summarizing, ")
+              .append("without adding anything, in the language of the text. ")
+              .append("If the user says stop/thamo/থামো, stop immediately.\n\n");
+            for (int i = 0; i < capped.size(); i++) {
+                sb.append(i + 1).append(". ").append(capped.get(i)).append("\n");
+            }
+            if (truncated) {
+                sb.append(loc(lang,
+                        "\nThen say: There is more text below. Scroll down and ask me to read again.",
+                        "\nতারপর বলো: নিচে আরও লেখা আছে। স্ক্রল করে আবার পড়তে বলো।",
+                        "\nफिर बोलो: नीचे और लिखा है। स्क्रॉल करके फिर पढ़ने को बोलो।"));
+            }
+            liveReadingActive = true;
+            screenReadingActive = true;
+            if (liveToolCallInProgress) {
+                // Tool result: the Live model speaks this itself.
+                reply.say(sb.toString());
+            } else if (JarvisService.sendLiveText(sb.toString())) {
+                reply.say(loc(lang, "Reading the screen in Live voice.",
+                        "Live-এর গলায় স্ক্রিন পড়ছি।",
+                        "Live की आवाज़ में स्क्रीन पढ़ रहा हूँ।"));
+            } else {
+                liveReadingActive = false;
+                screenReadingActive = false;
+                reply.say(loc(lang, "Live voice is not ready yet. Try again in a moment.",
+                        "Live-এর গলা এখনো তৈরি হয়নি। একটু পরে আবার বলো।",
+                        "Live की आवाज़ अभी तैयार नहीं है। थोड़ी देर बाद फिर बोलो।"));
+            }
+            return;
         }
         // Group consecutive items of the same script into chunks, so
         // each chunk is spoken in its own language's voice.

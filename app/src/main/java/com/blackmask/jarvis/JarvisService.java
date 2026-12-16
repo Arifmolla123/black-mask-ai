@@ -187,6 +187,50 @@ public class JarvisService extends Service {
     private static final String[] MODELS = {"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"};
 
     private TextToSpeech tts;
+    private static volatile JarvisService instance;
+    /** True while local TTS is speaking or a screen-reading queue
+     * is pending (v4.9.65), so a tap can stop instead of starting. */
+    private static volatile boolean speechActive = false;
+    private Runnable pendingSpeakQueue;
+    private int speakQueueGeneration = 0;
+
+    public static boolean isSpeechActive() { return speechActive; }
+
+    /** Flush Live playback audio (stop Live reading mid-turn). */
+    public static void flushLivePlayback() {
+        JarvisService svc = instance;
+        if (svc != null && svc.liveVoice != null) {
+            try { svc.liveVoice.flushPlayback(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** Send a text instruction into the running Live session. */
+    public static boolean sendLiveText(String text) {
+        JarvisService svc = instance;
+        if (svc == null || svc.liveVoice == null || !liveRunning || !liveReady) return false;
+        try { return svc.liveVoice.sendText(text); } catch (Exception e) { return false; }
+    }
+
+    /** Stop ALL local speech now: cancel the delayed reading queue
+     * (the v4.9.64 bug - it restarted after a stop), flush TTS,
+     * clear every reading flag. Main thread. */
+    private void stopSpeechNow() {
+        speakQueueGeneration++;
+        if (pendingSpeakQueue != null) {
+            handler.removeCallbacks(pendingSpeakQueue);
+            pendingSpeakQueue = null;
+        }
+        if (tts != null) { try { tts.stop(); } catch (Exception ignored) {} }
+        speaking = false;
+        speechActive = false;
+        CommandEngine.screenReadingActive = false;
+        CommandEngine.liveReadingActive = false;
+    }
+
+    private boolean readingOrSpeaking() {
+        return CommandEngine.screenReadingActive
+                || CommandEngine.liveReadingActive || speechActive;
+    }
     private SpeechRecognizer recognizer;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -269,6 +313,7 @@ public class JarvisService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         LocaleHelper.apply(this);
         createChannel();
         tts = new TextToSpeech(this, status -> {
@@ -283,12 +328,25 @@ public class JarvisService extends Service {
                 // ignores what it hears, so it never answers its
                 // own voice.
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
-                    @Override public void onStart(String id) { speaking = true; }
+                    @Override public void onStart(String id) { speaking = true; speechActive = true; }
                     @Override public void onDone(String id) {
                         handler.postDelayed(() -> speaking = false, 1200);
-                        if ("screen_last".equals(id)) CommandEngine.screenReadingActive = false;
+                        if ("screen_last".equals(id)) {
+                            CommandEngine.screenReadingActive = false;
+                            speechActive = false;
+                        } else if (tts == null || !tts.isSpeaking()) {
+                            if (!CommandEngine.screenReadingActive) speechActive = false;
+                        }
                     }
-                    @Override public void onError(String id) { speaking = false; }
+                    @Override public void onError(String id) {
+                        speaking = false;
+                        if ("screen_last".equals(id)) CommandEngine.screenReadingActive = false;
+                        if (!CommandEngine.screenReadingActive) speechActive = false;
+                    }
+                    @Override public void onStop(String id, boolean interrupted) {
+                        speaking = false;
+                        speechActive = false;
+                    }
                 });
             }
         });
@@ -331,9 +389,16 @@ public class JarvisService extends Service {
         if (intent != null) {
             String a = intent.getAction();
             if (ACTION_LISTEN.equals(a)) {
-                // A mic tap stops screen reading / speech first.
-                if (tts != null) tts.stop();
-                CommandEngine.screenReadingActive = false;
+                // (v4.9.65) While reading/speaking, the first tap
+                // ONLY stops - it must not start Live/listen, and
+                // the delayed reading queue must not restart after.
+                if (readingOrSpeaking()) {
+                    boolean wasLiveReading = CommandEngine.liveReadingActive;
+                    stopSpeechNow();
+                    if (wasLiveReading) flushLivePlayback();
+                    toastMain("থামলাম");
+                    return START_STICKY;
+                }
                 // Mic = Live (v4.9.33): every mic tap - orb, Home
                 // Listen button, notification, widget - starts a Live
                 // call when a Gemini key is saved (tap again stops
@@ -360,12 +425,17 @@ public class JarvisService extends Service {
                 java.util.ArrayList<String> chunks =
                         intent.getStringArrayListExtra("chunks");
                 if (chunks != null && !chunks.isEmpty()) {
-                    handler.postDelayed(() -> speakQueue(chunks), 1100);
+                    speechActive = true;
+                    final int gen = ++speakQueueGeneration;
+                    if (pendingSpeakQueue != null) handler.removeCallbacks(pendingSpeakQueue);
+                    pendingSpeakQueue = () -> {
+                        pendingSpeakQueue = null;
+                        if (gen == speakQueueGeneration) speakQueue(chunks);
+                    };
+                    handler.postDelayed(pendingSpeakQueue, 1100);
                 }
             } else if (ACTION_STOP_SPEAK.equals(a)) {
-                if (tts != null) tts.stop();
-                speaking = false;
-                CommandEngine.screenReadingActive = false;
+                stopSpeechNow();
             } else if (ACTION_SOS_SHAKE.equals(a)) {
                 updateSosShake();
             } else if (ACTION_SEND_LOCATION.equals(a)) {
@@ -509,7 +579,25 @@ public class JarvisService extends Service {
                     if (continuousStop) return;
                     // Own voice (v4.9.29): the reply is speaking while
                     // the next session listens - ignore what it hears.
-                    if (speaking) { restartIfContinuous(); return; }
+                    if (speaking) {
+                        // (v4.9.65) A bare stop word still gets
+                        // through while reading/speaking.
+                        ArrayList<String> heardList =
+                                results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (heardList != null) {
+                            for (String g : heardList) {
+                                if (g != null && CommandEngine.isStopWord(stripWakeWord(g))
+                                        && CommandEngine.speechOrReadingActive()) {
+                                    stopSpeechNow();
+                                    flushLivePlayback();
+                                    toastMain("থামলাম");
+                                    restartIfContinuous();
+                                    return;
+                                }
+                            }
+                        }
+                        restartIfContinuous(); return;
+                    }
                     ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (list != null && !list.isEmpty()) handleHeard(list);
                     else if (!isContinuous()) notHeard();
@@ -600,6 +688,7 @@ public class JarvisService extends Service {
             @Override public void onEnded(String reason) {
                 liveRunning = false;
                 liveReady = false;
+                CommandEngine.liveReadingActive = false;
                 toastMain(getString(R.string.mic_toast_off));
                 updateNotification(getString(R.string.notif_ready));
                 if (reason != null && !reason.isEmpty()) sendLog("BLACK MASK", reason);
@@ -630,8 +719,13 @@ public class JarvisService extends Service {
                         if (!c.isEmpty()) cmd = c;
                     }
                     if (cmd == null) return null;
-                    if (CommandEngine.handle(JarvisService.this, cmd, quiet)) {
-                        return out.isEmpty() ? "done" : out.get(0);
+                    CommandEngine.liveToolCallInProgress = true;
+                    try {
+                        if (CommandEngine.handle(JarvisService.this, cmd, quiet)) {
+                            return out.isEmpty() ? "done" : out.get(0);
+                        }
+                    } finally {
+                        CommandEngine.liveToolCallInProgress = false;
                     }
                     return "could not do that";
                 } catch (Exception e) {
@@ -643,6 +737,9 @@ public class JarvisService extends Service {
     }
 
     private void stopLive() {
+        // (v4.9.65) Live OFF also stops any screen reading / local
+        // TTS queue - turning Live off used to leave it talking.
+        stopSpeechNow();
         liveRunning = false;
         liveReady = false;
         if (liveVoice != null) {
@@ -727,7 +824,13 @@ public class JarvisService extends Service {
                         // starts a Live call (it stays on, no on/off
                         // cycling); tap again stops it. Without a
                         // saved Gemini key it falls back to Listen.
-                        if (!moved[0]) {
+                        if (!moved[0] && readingOrSpeaking()) {
+                            // (v4.9.65) First tap only stops reading.
+                            boolean wasLiveReading = CommandEngine.liveReadingActive;
+                            stopSpeechNow();
+                            if (wasLiveReading) flushLivePlayback();
+                            toastMain("থামলাম");
+                        } else if (!moved[0]) {
                             // (v4.9.40) The bubble is the only on/off
                             // switch: one tap starts Live, one tap
                             // stops it - even while it is still
@@ -814,7 +917,13 @@ public class JarvisService extends Service {
             }
             view.findViewById(R.id.menuListen).setOnClickListener(v -> {
                 dialog.dismiss();
-                startListening();
+                if (readingOrSpeaking()) {
+                    stopSpeechNow();
+                    flushLivePlayback();
+                    toastMain("থামলাম");
+                } else {
+                    startListening();
+                }
             });
             view.findViewById(R.id.menuYoutube).setOnClickListener(v -> {
                 dialog.dismiss();
@@ -1000,6 +1109,7 @@ public class JarvisService extends Service {
 
     private void speak(String text) {
         if (tts != null) {
+            speechActive = true;
             Locale loc = ttsLocaleFor(text);
             tts.setLanguage(loc);
             applyBestVoice(loc);
@@ -1020,7 +1130,12 @@ public class JarvisService extends Service {
     /** Screen reader speech (v4.9.64): chunks queued in order, each
      * in its own script's voice. First chunk flushes, rest queue. */
     private void speakQueue(java.util.ArrayList<String> chunks) {
-        if (tts == null) { CommandEngine.screenReadingActive = false; return; }
+        if (tts == null) {
+            CommandEngine.screenReadingActive = false;
+            speechActive = false;
+            return;
+        }
+        speechActive = true;
         for (int i = 0; i < chunks.size(); i++) {
             String text = chunks.get(i);
             if (text == null || text.trim().isEmpty()) continue;
