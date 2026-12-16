@@ -422,6 +422,23 @@ public class MainActivity extends Activity {
         View statusSaverBtn = findViewById(R.id.statusSaverBtn);
         statusSaverBtn.setOnClickListener(v -> startActivity(new Intent(this, StatusSaverActivity.class)));
 
+        // Screen reader (v4.9.64): tap, hear the instruction, then
+        // 3 seconds to switch to WhatsApp/news - whatever app is in
+        // front gets read aloud. Staying here reads this page.
+        View screenReaderBtn = findViewById(R.id.screenReaderBtn);
+        screenReaderBtn.setOnClickListener(v -> {
+            String hint = getString(R.string.screen_reader_hint);
+            Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
+            JarvisService.speakText(this, hint);
+            new Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
+                    CommandEngine.readScreenAloud(this,
+                            CommandEngine.getPreferredLang(this),
+                            text -> {
+                                Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+                                JarvisService.speakText(this, text);
+                            }), 3000);
+        });
+
         // Scheduled SMS card (v4.9.63): the form stays folded inside
         // its card so the Tools page reads as a simple list; tapping
         // the card header opens/closes the same form as before. If a

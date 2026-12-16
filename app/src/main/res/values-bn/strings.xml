@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.63</string>
+    <string name="footer">Black Mask AI  •  v4.9.64</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -338,4 +338,8 @@
     <string name="tools_grp_phone">📱 ফোন কন্ট্রোল</string>
     <string name="tools_grp_fun">❓ জানা ও মজা</string>
     <string name="tools_grp_sos">🆘 জরুরি ও হারানো ফোন</string>
+    <string name="tools_screen_name">স্ক্রিন পড়ে শোনানো</string>
+    <string name="tools_screen_desc">স্ক্রিনের সব লেখা গলায় পড়ে দেবে</string>
+    <string name="tools_ex_24">“স্ক্রিনটা পড়ো” — স্ক্রিনের লেখা পড়ে শোনাবে</string>
+    <string name="screen_reader_hint">৩ সেকেন্ডে পড়া শুরু — যে অ্যাপ পড়াতে চাও সেটা খোলো</string>
 </resources>

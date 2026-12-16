@@ -81,11 +81,32 @@ public class JarvisService extends Service {
     public static final String ACTION_FLOAT_OFF = "com.blackmask.jarvis.FLOAT_OFF";
     public static final String ACTION_STOP_RING = "com.blackmask.jarvis.STOP_RING";
     public static final String ACTION_SPEAK = "com.blackmask.jarvis.SPEAK";
+    public static final String ACTION_SPEAK_QUEUE = "com.blackmask.jarvis.SPEAK_QUEUE";
+    public static final String ACTION_STOP_SPEAK = "com.blackmask.jarvis.STOP_SPEAK";
     /** Speak a line aloud from anywhere (used by the notification reader). */
     public static void speakText(Context ctx, String text) {
         try {
             Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_SPEAK);
             i.putExtra("text", text);
+            ctx.startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    /** Speak several chunks in order (screen reader, v4.9.64). Each
+     * chunk gets its own TTS language from its script. Starts after a
+     * short beat so a spoken intro line is not cut off. */
+    public static void speakQueued(Context ctx, java.util.ArrayList<String> chunks) {
+        try {
+            Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_SPEAK_QUEUE);
+            i.putStringArrayListExtra("chunks", chunks);
+            ctx.startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    /** Stop speaking right now ("থামো" / "stop"). */
+    public static void stopSpeaking(Context ctx) {
+        try {
+            Intent i = new Intent(ctx, JarvisService.class).setAction(ACTION_STOP_SPEAK);
             ctx.startService(i);
         } catch (Exception ignored) {}
     }
@@ -263,7 +284,10 @@ public class JarvisService extends Service {
                 // own voice.
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
                     @Override public void onStart(String id) { speaking = true; }
-                    @Override public void onDone(String id) { handler.postDelayed(() -> speaking = false, 1200); }
+                    @Override public void onDone(String id) {
+                        handler.postDelayed(() -> speaking = false, 1200);
+                        if ("screen_last".equals(id)) CommandEngine.screenReadingActive = false;
+                    }
                     @Override public void onError(String id) { speaking = false; }
                 });
             }
@@ -307,6 +331,9 @@ public class JarvisService extends Service {
         if (intent != null) {
             String a = intent.getAction();
             if (ACTION_LISTEN.equals(a)) {
+                // A mic tap stops screen reading / speech first.
+                if (tts != null) tts.stop();
+                CommandEngine.screenReadingActive = false;
                 // Mic = Live (v4.9.33): every mic tap - orb, Home
                 // Listen button, notification, widget - starts a Live
                 // call when a Gemini key is saved (tap again stops
@@ -329,6 +356,16 @@ public class JarvisService extends Service {
             } else if (ACTION_SPEAK.equals(a)) {
                 String text = intent.getStringExtra("text");
                 if (text != null && !text.isEmpty()) speak(text);
+            } else if (ACTION_SPEAK_QUEUE.equals(a)) {
+                java.util.ArrayList<String> chunks =
+                        intent.getStringArrayListExtra("chunks");
+                if (chunks != null && !chunks.isEmpty()) {
+                    handler.postDelayed(() -> speakQueue(chunks), 1100);
+                }
+            } else if (ACTION_STOP_SPEAK.equals(a)) {
+                if (tts != null) tts.stop();
+                speaking = false;
+                CommandEngine.screenReadingActive = false;
             } else if (ACTION_SOS_SHAKE.equals(a)) {
                 updateSosShake();
             } else if (ACTION_SEND_LOCATION.equals(a)) {
@@ -977,6 +1014,22 @@ public class JarvisService extends Service {
                 }
             }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+        }
+    }
+
+    /** Screen reader speech (v4.9.64): chunks queued in order, each
+     * in its own script's voice. First chunk flushes, rest queue. */
+    private void speakQueue(java.util.ArrayList<String> chunks) {
+        if (tts == null) { CommandEngine.screenReadingActive = false; return; }
+        for (int i = 0; i < chunks.size(); i++) {
+            String text = chunks.get(i);
+            if (text == null || text.trim().isEmpty()) continue;
+            Locale loc = ttsLocaleFor(text);
+            tts.setLanguage(loc);
+            applyBestVoice(loc);
+            String id = (i == chunks.size() - 1) ? "screen_last" : "screen_" + i;
+            tts.speak(text, i == 0 ? TextToSpeech.QUEUE_FLUSH
+                    : TextToSpeech.QUEUE_ADD, null, id);
         }
     }
 

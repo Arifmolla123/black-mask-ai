@@ -92,6 +92,10 @@ public class CommandEngine {
     /** Is the flashlight on right now? (Set by the flashlight branch; the bubble menu toggles it.) */
     public static boolean flashlightOn = false;
 
+    /** True while the screen reader is speaking (v4.9.64), so a bare
+     * "থামো / stop" stops the reading instead of pausing music. */
+    public static volatile boolean screenReadingActive = false;
+
     public interface Reply {
         void say(String text);
     }
@@ -170,6 +174,7 @@ public class CommandEngine {
             {"driving mode on", "driving"},
             {"sos", "sos"},
             {"schedule sms", "schedule"},
+            {"read screen", "screen", "read"},
 
 
             {"what is the time", "time"},
@@ -241,6 +246,21 @@ public class CommandEngine {
     // Phrases the recognizer often hears slightly wrong, and Bengali/Hindi
     // command phrases - all become the English form the dispatcher knows.
     private static final String[][] NORMALIZE_PHRASES = {
+            // Screen reader (v4.9.64): every phrasing -> "read screen".
+            {"স্ক্রিনটা পড়ো", "read screen"},
+            {"স্ক্রিন পড়ো", "read screen"},
+            {"স্ক্রিনের লেখা পড়ো", "read screen"},
+            {"স্ক্রিনের সব লেখা পড়ো", "read screen"},
+            {"স্ক্রিনে যা আছে পড়ো", "read screen"},
+            {"screen ta poro", "read screen"},
+            {"screen poro", "read screen"},
+            {"screen er lekha poro", "read screen"},
+            {"स्क्रीन पढ़ो", "read screen"},
+            {"स्क्रीन पर पढ़ो", "read screen"},
+            {"screen padho", "read screen"},
+            {"read the screen", "read screen"},
+            {"read this screen", "read screen"},
+            {"read screen text", "read screen"},
             {"wi fi", "wifi"},
             {"whats app", "whatsapp"},
             {"what's app", "whatsapp"},
@@ -725,6 +745,36 @@ public class CommandEngine {
         // so nothing appeared on the Memories page. Handle save / list /
         // search / forget on the original wording before anything else.
         if (handleMemoryCommand(ctx, text, lang, reply)) return true;
+
+        // Screen reader (v4.9.64): "স্ক্রিনটা পড়ো" reads the current
+        // screen aloud. Before multi-step so its words are never
+        // split, and before everything else so no other branch
+        // (search / play / message) can swallow it.
+        String rawLow = text.toLowerCase(Locale.ENGLISH).trim();
+        boolean readScreen = t.equals("read screen") || t.startsWith("read screen ")
+                || (text.contains("স্ক্রিন") && text.contains("পড়"))
+                || (text.contains("स्क्रीन") && text.contains("पढ़"))
+                || (rawLow.contains("screen")
+                    && (rawLow.contains("poro") || rawLow.contains("padho")
+                        || rawLow.contains("read")));
+        if (readScreen) {
+            readScreenAloud(ctx, lang, reply);
+            return true;
+        }
+        // "থামো / stop" while reading: stop the voice. When not
+        // reading, the words keep their old meanings (pause music).
+        boolean stopWord = t.equals("stop") || t.equals("stop reading")
+                || rawLow.equals("থামো") || rawLow.equals("थामो")
+                || (screenReadingActive
+                    && (t.equals("pause") || rawLow.equals("रुको")
+                        || rawLow.equals("ruko")));
+        if (stopWord && screenReadingActive) {
+            screenReadingActive = false;
+            JarvisService.stopSpeaking(ctx);
+            reply.say(loc(lang, "Okay, stopped.", "ঠিক আছে, থামলাম।",
+                    "ठीक है, रुक गया।"));
+            return true;
+        }
 
         // Multi-step (v4.9.50): "wifi on তারপর youtube খোলো" runs both,
         // in order. Skipped for message commands - their text may
@@ -2925,7 +2975,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>. "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> is <value>; read screen. "
                 + "Plain questions and chats get {\"cmd\": \"\"}. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3685,6 +3735,74 @@ public class CommandEngine {
      * 0 English, 1 Bengali script, 2 Hindi script, 3 Roman Bengali,
      * 4 Roman Hindi. Returns true when handled.
      */
+
+    /**
+     * Screen reader (v4.9.64): read all visible text on the current
+     * screen aloud, in reading order. Password fields are announced
+     * as a password box only - the characters are never spoken
+     * (Android gives masked bullets, and even an exposed custom
+     * field is never vocalized). Text stays on the phone: no
+     * network, and the content is never written to chat history -
+     * only the short intro line goes through the reply path.
+     * Typed-chat trigger still speaks: hearing it is the point.
+     */
+    public static void readScreenAloud(Context ctx, int lang, Reply reply) {
+        if (!BlackMaskAccessibilityService.isEnabled(ctx)
+                || !BlackMaskAccessibilityService.isRunning()) {
+            reply.say(loc(lang,
+                    "Screen reading needs auto-tap on. Go to Settings and turn on Auto-tap (Accessibility) for Black Mask AI, then say read screen again.",
+                    "স্ক্রিন পড়তে অটো-ট্যাপ চালু লাগবে। সেটিংসে গিয়ে Black Mask AI-এর অটো-ট্যাপ (Accessibility) চালু করো, তারপর আবার বলো স্ক্রিনটা পড়ো।",
+                    "स्क्रीन पढ़ने के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो स्क्रीन पढ़ो।"));
+            return;
+        }
+        List<String> items = BlackMaskAccessibilityService.collectScreenText(lang);
+        if (items == null || items.isEmpty()) {
+            reply.say(loc(lang,
+                    "I could not find any text on this screen. Some apps, like banking apps, hide their text.",
+                    "এই স্ক্রিনে কোনো লেখা পেলাম না। ব্যাংকের মতো কিছু অ্যাপ লেখা লুকিয়ে রাখে।",
+                    "इस स्क्रीन पर कोई लिखा नहीं मिला। बैंक जैसे कुछ ऐप अपना लिखा छिपाते हैं।"));
+            return;
+        }
+        // Cap the reading so a huge page does not talk forever.
+        boolean truncated = false;
+        List<String> capped = new ArrayList<>();
+        int chars = 0;
+        for (String it : items) {
+            if (capped.size() >= 60 || chars + it.length() > 4000) {
+                truncated = true;
+                break;
+            }
+            capped.add(it);
+            chars += it.length();
+        }
+        // Group consecutive items of the same script into chunks, so
+        // each chunk is spoken in its own language's voice.
+        ArrayList<String> chunks = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int curLang = -1;
+        for (String it : capped) {
+            int il = detectLang(it);
+            if (cur.length() > 0 && (il != curLang || cur.length() + it.length() > 220)) {
+                chunks.add(cur.toString());
+                cur = new StringBuilder();
+            }
+            if (cur.length() > 0) cur.append(curLang == 0 ? ". " : "। ");
+            cur.append(it);
+            curLang = il;
+        }
+        if (cur.length() > 0) chunks.add(cur.toString());
+        if (truncated) {
+            chunks.add(loc(lang,
+                    "There is more text below. Scroll down and say read screen again.",
+                    "নিচে আরও লেখা আছে। স্ক্রল করে আবার বলো স্ক্রিনটা পড়ো।",
+                    "नीचे और लिखा है। स्क्रॉल करके फिर बोलो स्क्रीन पढ़ो।"));
+        }
+        screenReadingActive = true;
+        reply.say(loc(lang, "Reading the screen.", "স্ক্রিন পড়ছি।",
+                "स्क्रीन पढ़ रहा हूँ।"));
+        JarvisService.speakQueued(ctx, chunks);
+    }
+
     private static boolean handleMemoryCommand(Context ctx, String text, int lang, Reply reply) {
         if (text == null) return false;
         String clean = cleanMemoryText(text);

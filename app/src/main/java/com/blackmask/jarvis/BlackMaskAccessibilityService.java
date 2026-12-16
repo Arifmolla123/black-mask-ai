@@ -487,6 +487,129 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
     }
 
+
+    // ---------- screen reader (v4.9.64) ----------
+
+    private static class ScreenItem {
+        final String text; final int top; final int left;
+        ScreenItem(String text, int top, int left) {
+            this.text = text; this.top = top; this.left = left;
+        }
+    }
+
+    /** Is the service actually running (not just switched on)? */
+    public static boolean isRunning() { return instance != null; }
+
+    /**
+     * Collect the visible text of the current screen, top to bottom,
+     * for "স্ক্রিনটা পড়ো" (read screen). Returns null when the
+     * service is not running. Password fields are announced as a
+     * password box (+ length) - Android only ever gives masked
+     * bullets for them, and the real characters are NEVER read out,
+     * even if a custom view exposed them. Nothing leaves the phone.
+     */
+    public static List<String> collectScreenText(int lang) {
+        if (instance == null) return null;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return new ArrayList<>();
+            List<ScreenItem> items = new ArrayList<>();
+            int[] budget = {2500};
+            collectNode(root, items, budget, lang, 0);
+            // Reading order: top to bottom (rows of ~40px), then left
+            // to right inside a row.
+            java.util.Collections.sort(items, (a, b) -> {
+                int ra = a.top / 40, rb = b.top / 40;
+                if (ra != rb) return ra - rb;
+                if (a.left != b.left) return a.left - b.left;
+                return a.top - b.top;
+            });
+            List<String> out = new ArrayList<>();
+            String prev = null;
+            for (ScreenItem it : items) {
+                if (it.text.equals(prev)) continue; // parent/child echo
+                prev = it.text;
+                out.add(it.text);
+                if (out.size() >= 140) break;
+            }
+            return out;
+        } catch (Exception e) {
+            return new ArrayList<>();
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private static void collectNode(AccessibilityNodeInfo node, List<ScreenItem> items,
+                                    int[] budget, int lang, int depth) {
+        if (node == null || budget[0]-- <= 0 || depth > 40) return;
+        try {
+            if (!node.isVisibleToUser()) return;
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (node.isPassword()) {
+                // Announce the box, never the characters.
+                String label = cleanText(node.getContentDescription());
+                if (label.isEmpty() && android.os.Build.VERSION.SDK_INT >= 26) {
+                    label = cleanText(node.getHintText());
+                }
+                int len = 0;
+                CharSequence t = node.getText();
+                if (t != null) len = t.length();
+                String box = lang == 1 ? "পাসওয়ার্ডের ঘর"
+                        : lang == 2 ? "पासवर्ड का बॉक्स" : "password field";
+                StringBuilder sb = new StringBuilder();
+                String low = label.toLowerCase(Locale.ENGLISH);
+                if (!label.isEmpty() && !low.contains("password")
+                        && !label.contains("পাসওয়ার্ড") && !label.contains("पासवर्ड")) {
+                    sb.append(label).append(": ");
+                }
+                sb.append(box);
+                if (len > 0) {
+                    sb.append(lang == 1 ? ", " + len + " অক্ষর"
+                            : lang == 2 ? ", " + len + " अक्षर"
+                            : ", " + len + " characters");
+                }
+                items.add(new ScreenItem(sb.toString(), r.top, r.left));
+                return; // never look inside a password field
+            }
+            String text = cleanText(node.getText());
+            if (text.isEmpty()) text = cleanText(node.getContentDescription());
+            if (!text.isEmpty() && hasLetterOrDigit(text) && !isMasked(text)) {
+                items.add(new ScreenItem(text, r.top, r.left));
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    collectNode(child, items, budget, lang, depth + 1);
+                    try { child.recycle(); } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static String cleanText(CharSequence cs) {
+        if (cs == null) return "";
+        return cs.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean hasLetterOrDigit(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isLetterOrDigit(s.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    /** Masked password bullets (••••) must never be read out. */
+    private static boolean isMasked(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\u2022' && c != '\u25CF' && c != '*' && c != ' ') return false;
+        }
+        return s.length() > 0;
+    }
+
     /** Queue an auto-tap for the next matching screen (expires in 25s). */
     public static void setPendingAction(Context ctx, String action) {
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
