@@ -1264,7 +1264,13 @@ public class JarvisService extends Service {
         // No guess was a local command: the brain / chat path hears
         // the first guess, exactly as before.
         if (!CommandEngine.isOnline(this)) {
-            String msg = "Internet is off. I can still do local things — time, alarms, open apps, notes. Turn on the net for AI chat.";
+            String vl = getSharedPreferences("jarvis", MODE_PRIVATE)
+                    .getString("voice_lang", "en-IN");
+            String msg = vl.startsWith("bn")
+                    ? "নেট বন্ধ আছে। সময়, অ্যালার্ম, অ্যাপ খোলা, নোট — এগুলো অফলাইনেই পারবো। AI চ্যাটের জন্য নেট চালু করো।"
+                    : vl.startsWith("hi")
+                    ? "नेट बंद है। समय, अलार्म, ऐप खोलना, नोट - ये ऑफलाइन भी कर सकता हूँ। AI चैट के लिए नेट चालू करो।"
+                    : "Internet is off. I can still do local things — time, alarms, open apps, notes. Turn on the net for AI chat.";
             sendLog("BLACK MASK", msg);
             speakReply(msg);
             updateNotification(getString(R.string.notif_ready));

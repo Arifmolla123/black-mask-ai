@@ -836,6 +836,12 @@ public class CommandEngine {
         // Strong brain (v4.9.74): mood + habit category are noted
         // from every utterance, never consuming it.
         BrainStrong.noteUtterance(ctx, text);
+        // Powerful brain (v4.9.78): low-confidence intent asks one
+        // short clarifying question in his language.
+        if (text != null && text.startsWith("\u0001ASK:")) {
+            reply.say(text.substring(5));
+            return true;
+        }
         int inputLang = detectLang(text);
         String nt = normalizeCommand(text);
         String src = inputLang == 0 ? text : nt;
@@ -1066,20 +1072,20 @@ public class CommandEngine {
             return true;
         }
         if (t.contains("weather")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for the weather."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for the weather.", "নেট বন্ধ আছে। আবহাওয়া জানতে নেট চালু করো।", "नेट बंद है। मौसम जानने के लिए नेट चालू करो।")); return true; }
             reply.say(loc(lang, "Checking the weather...", "আবহাও\u09DFা দেখছি...", "मौसम देख रहा हूँ..."));
             new Thread(() -> reply.say(fetchWeather(lang))).start();
             return true;
         }
         if (t.contains("news") || t.contains("headline")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for the news."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for the news.", "নেট বন্ধ আছে। খবর শুনতে নেট চালু করো।", "नेट बंद है। खबर सुनने के लिए नेट चालू करो।")); return true; }
             reply.say(loc(lang, "Fetching today's headlines...", "আজকের খবর আনছি...", "आज की खबरें ला रहा हूँ..."));
             new Thread(() -> reply.say(fetchNews(lang))).start();
             return true;
         }
         if (t.contains("cricket") || t.contains("live score")) {
             openUrl(ctx, "https://www.espncricinfo.com/live-cricket-score");
-            reply.say("Opening live cricket scores.");
+            reply.say(loc(lang, "Opening live cricket scores.", "লাইভ ক্রিকেট স্কোর খুলছি।", "लाइव क्रिकेट स्कोर खोल रहा हूँ।"));
             return true;
         }
         if (t.contains("joke")) {
@@ -1094,61 +1100,61 @@ public class CommandEngine {
         if (t.contains("bitcoin") || t.contains("btc") || t.contains("crypto")
                 || t.contains("ethereum") || t.contains("dogecoin") || t.contains("solana")
                 || t.contains("xrp") || t.contains("litecoin")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for crypto prices."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for crypto prices.", "নেট বন্ধ আছে। ক্রিপ্টোর দাম জানতে নেট চালু করো।", "नेट बंद है। क्रिप्टो दाम जानने के लिए नेट चालू करो।")); return true; }
             final String coin = coinId(t);
-            reply.say("Checking crypto prices...");
+            reply.say(loc(lang, "Checking crypto prices...", "ক্রিপ্টোর দাম দেখছি...", "क्रिप्टो दाम देख रहा हूँ..."));
             new Thread(() -> reply.say(fetchCrypto(coin))).start();
             return true;
         }
         if (t.startsWith("convert ") || t.contains(" convert ")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net to convert currency."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net to convert currency.", "নেট বন্ধ আছে। টাকা বদলাতে নেট চালু করো।", "नेट बंद है। पैसे बदलने के लिए नेट चालू करो।")); return true; }
             Matcher cm = Pattern.compile("\\b(usd|inr|eur|gbp|bdt|aed|jpy|aud|cad|sgd|chf|cny|krw|rub|try|zar|nzd|thb|myr|idr|php|pkr|npr|lkr)\\b").matcher(t);
             List<String> found = new ArrayList<>();
             while (cm.find()) found.add(cm.group(1).toUpperCase(Locale.ENGLISH));
             Matcher am = Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(t);
             double amount = am.find() ? Double.parseDouble(am.group(1)) : 1;
             if (found.isEmpty()) {
-                reply.say("Say it like: convert 100 usd to inr.");
+                reply.say(loc(lang, "Say it like: convert 100 usd to inr.", "এভাবে বলো: ১০০ ডলার টাকায় কত।", "ऐसे बोलो: 100 डॉलर रुपये में कितना।"));
             } else {
                 final String from = found.get(0);
                 final String to = found.size() > 1 ? found.get(1) : (from.equals("INR") ? "USD" : "INR");
                 final double amt = amount;
-                reply.say("Converting...");
+                reply.say(loc(lang, "Converting...", "বদলাচ্ছি...", "बदल रहा हूँ..."));
                 new Thread(() -> reply.say(fetchCurrency(amt, from, to))).start();
             }
             return true;
         }
         if (t.startsWith("meaning of ") || t.startsWith("meaning ") || t.startsWith("define ") || t.startsWith("definition of ")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for meanings."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for meanings.", "নেট বন্ধ আছে। মানে জানতে নেট চালু করো।", "नेट बंद है। मतलब जानने के लिए नेट चालू करो।")); return true; }
             String word = src.replaceFirst("(?i)^(meaning of|meaning|define|definition of)\\s+", "").trim().split("\\s+")[0].replaceAll("[^a-zA-Z-]", "");
-            if (word.isEmpty()) { reply.say("Say it like: meaning of hello."); return true; }
+            if (word.isEmpty()) { reply.say(loc(lang, "Say it like: meaning of hello.", "এভাবে বলো: hello মানে কী।", "ऐसे बोलो: hello का मतलब क्या।")); return true; }
             final String w = word.toLowerCase(Locale.ENGLISH);
             reply.say("Looking up " + w + "...");
             new Thread(() -> reply.say(fetchMeaning(w))).start();
             return true;
         }
         if (t.contains("tell me a fact") || t.startsWith("fact") || t.contains("random fact") || t.contains("interesting fact")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for facts."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for facts.", "নেট বন্ধ আছে। মজার তথ্য শুনতে নেট চালু করো।", "नेट बंद है। मज़ेदार बात सुनने के लिए नेट चालू करो।")); return true; }
             new Thread(() -> reply.say(fetchFact())).start();
             return true;
         }
         if (t.contains("quote") || t.contains("motivat") || t.contains("inspire me")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for quotes."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for quotes.", "নেট বন্ধ আছে। উক্তি শুনতে নেট চালু করো।", "नेट बंद है। कहावत सुनने के लिए नेट चालू करो।")); return true; }
             new Thread(() -> reply.say(fetchQuote())).start();
             return true;
         }
         if (t.contains("advice")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for advice."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for advice.", "নেট বন্ধ আছে। পরামর্শ শুনতে নেট চালু করো।", "नेट बंद है। सलाह सुनने के लिए नेट चालू करो।")); return true; }
             new Thread(() -> reply.say(fetchAdvice())).start();
             return true;
         }
         if (t.contains("horoscope")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net for horoscopes."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net for horoscopes.", "নেট বন্ধ আছে। রাশিফল শুনতে নেট চালু করো।", "नेट बंद है। राशिफल सुनने के लिए नेट चालू करो।")); return true; }
             String sign = null;
             for (String s : SIGNS) if (t.contains(s)) { sign = s; break; }
-            if (sign == null) { reply.say("Which sign? Say like: aries horoscope."); return true; }
+            if (sign == null) { reply.say(loc(lang, "Which sign? Say like: aries horoscope.", "কোন রাশি? এভাবে বলো: মেষ রাশিফল।", "कौन सी राशि? ऐसे बोलो: मेष राशिफल।")); return true; }
             final String sg = sign;
-            reply.say("Checking your horoscope...");
+            reply.say(loc(lang, "Checking your horoscope...", "রাশিফল দেখছি...", "राशिफल देख रहा हूँ..."));
             new Thread(() -> reply.say(fetchHoroscope(sg))).start();
             return true;
         }
@@ -1217,7 +1223,7 @@ public class CommandEngine {
                         "নির্ধারিত SMS-এর পেজ খুলছি। নম্বর বেছে নাও, মেসেজ লেখো, সময় বেছে নাও।",
                         "निर्धारित SMS का पेज खोल रहा हूँ। नंबर चुनो, मैसेज लिखो, समय चुनो।"));
             } catch (Exception e) {
-                reply.say("Could not open the scheduled SMS page.");
+                reply.say(loc(lang, "Could not open the scheduled SMS page.", "সময়মতো SMS-এর পেজ খুলতে পারলাম না।", "समय पर SMS का पेज नहीं खोल पाया।"));
             }
             return true;
         }
@@ -1249,7 +1255,7 @@ public class CommandEngine {
         if (t.contains("flashlight") || t.contains("torch")) {
             boolean on = !t.contains("off");
             if (setTorch(ctx, on)) { flashlightOn = on; reply.say(loc(lang, on ? "Flashlight on." : "Flashlight off.", on ? "টর্চ জ্বলছে।" : "টর্চ বন্ধ।", on ? "टॉर्च जल रही है।" : "टॉर्च बंद है।"));
-            } else reply.say("Could not control the flashlight. Please allow the camera permission.");
+            } else reply.say(loc(lang, "Could not control the flashlight. Please allow the camera permission.", "টর্চ চালাতে পারলাম না। ক্যামেরার অনুমতিটা দিয়ে দাও।", "टॉर्च नहीं चला पाया। कैमरा अनुमति दे दो।"));
             return true;
         }
 
@@ -1323,7 +1329,7 @@ public class CommandEngine {
                         reply.say(String.format(Locale.ENGLISH, "Your location: %.5f, %.5f", found.getLatitude(), found.getLongitude()));
                     }
                 } catch (Exception e) {
-                    reply.say("Could not find your location.");
+                    reply.say(loc(lang, "Could not find your location.", "তোমার লোকেশন খুঁজে পেলাম না।", "तुम्हारी लोकेशन नहीं खोज पाया।"));
                 }
             }).start());
             return true;
@@ -1344,7 +1350,7 @@ public class CommandEngine {
                     reply.say(loc(lang, "Opening the camera.", "ক্যামেরা খুলছি।", "कैमरा खोल रहा हूँ।"));
                 }
             } catch (Exception e) {
-                reply.say("Could not open the camera.");
+                reply.say(loc(lang, "Could not open the camera.", "ক্যামেরা খুলতে পারলাম না।", "कैमरा नहीं खोल पाया।"));
             }
             return true;
         }
@@ -1418,7 +1424,7 @@ public class CommandEngine {
         // "volume up / down / 50" - media volume.
         if (t.contains("volume")) {
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) { reply.say("Could not control the volume."); return true; }
+            if (am == null) { reply.say(loc(lang, "Could not control the volume.", "আওয়াজ বদলাতে পারলাম না।", "आवाज़ नहीं बदल पाया।")); return true; }
             int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
             int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
             int next = cur;
@@ -1464,7 +1470,7 @@ public class CommandEngine {
             try {
                 Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, next);
             } catch (Exception e) {
-                reply.say("Could not change the brightness.");
+                reply.say(loc(lang, "Could not change the brightness.", "উজ্জ্বলতা বদলাতে পারলাম না।", "चमक नहीं बदल पाया।"));
                 return true;
             }
             int pct = next * 100 / 255;
@@ -1485,7 +1491,7 @@ public class CommandEngine {
                             || status == BatteryManager.BATTERY_STATUS_FULL;
                 }
             } catch (Exception ignored) {}
-            if (pct < 0) { reply.say("Could not read the battery."); return true; }
+            if (pct < 0) { reply.say(loc(lang, "Could not read the battery.", "ব্যাটারি কত আছে পড়তে পারলাম না।", "बैटरी कितनी है नहीं पढ़ पाया।")); return true; }
             reply.say(loc(lang, "Battery is " + pct + "%" + (charging ? " and charging." : "."),
                     "ব্যাটারি " + pct + "%" + (charging ? ", চার্জ হচ্ছে।" : "।"),
                     "बैटरी " + pct + "%" + (charging ? " है, चार्ज हो रही है।" : " है।")));
@@ -1500,7 +1506,7 @@ public class CommandEngine {
                 double totalGb = sf.getTotalBytes() / 1e9;
                 reply.say(String.format(Locale.ENGLISH, "Storage: %.1f GB free of %.1f GB.", freeGb, totalGb));
             } catch (Exception e) {
-                reply.say("Could not read the storage.");
+                reply.say(loc(lang, "Could not read the storage.", "স্টোরেজ কত আছে পড়তে পারলাম না।", "स्टोरेज कितना है नहीं पढ़ पाया।"));
             }
             return true;
         }
@@ -1612,7 +1618,7 @@ public class CommandEngine {
         // Silent / vibrate / normal ringer mode.
         if (t.contains("silent") || t.contains("vibrate") || t.contains("normal mode") || t.contains("ring mode")) {
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-            if (am == null) { reply.say("Could not change the ringer mode."); return true; }
+            if (am == null) { reply.say(loc(lang, "Could not change the ringer mode.", "রিংগার মোড বদলাতে পারলাম না।", "रिंगर मोड नहीं बदल पाया।")); return true; }
             int mode = AudioManager.RINGER_MODE_NORMAL;
             String modeName = "normal";
             if (t.contains("silent")) { mode = AudioManager.RINGER_MODE_SILENT; modeName = "silent"; }
@@ -1671,7 +1677,7 @@ public class CommandEngine {
 
         // "what is my ip" - public IP of this phone.
         if (t.contains("my ip") || t.contains("আমার ip") || t.contains("मेरा ip")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net to check the IP."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net to check the IP.", "নেট বন্ধ আছে। IP দেখতে নেট চালু করো।", "नेट बंद है। IP देखने के लिए नेट चालू करो।")); return true; }
             new Thread(() -> {
                 String ip = httpGet("https://api.ipify.org");
                 reply.say(ip != null ? "Your IP address is " + ip + "." : "Could not fetch the IP. Check your internet.");
@@ -1761,14 +1767,14 @@ public class CommandEngine {
                         : String.valueOf(Math.round(result * 100.0) / 100.0);
                 reply.say(expr + " = " + out);
             } catch (Exception e) {
-                reply.say("I could not calculate that. Try like: calculate 25 * 4.");
+                reply.say(loc(lang, "I could not calculate that. Try like: calculate 25 * 4.", "হিসাবটা করতে পারলাম না। এভাবে বলো: ২৫ গুণ ৪ কত।", "हिसाब नहीं कर पाया। ऐसे बोलो: 25 गुणा 4 कितना।"));
             }
             return true;
         }
 
         // "translate hello in Bengali" / "translate thank you to Hindi"
         if (t.startsWith("translate ")) {
-            if (!isOnline(ctx)) { reply.say("Internet is off. Turn on the net to translate."); return true; }
+            if (!isOnline(ctx)) { reply.say(loc(lang, "Internet is off. Turn on the net to translate.", "নেট বন্ধ আছে। অনুবাদ করতে নেট চালু করো।", "नेट बंद है। अनुवाद के लिए नेट चालू करो।")); return true; }
             Matcher m = Pattern.compile("translate\\s+(.+?)\\s+(?:in|to)\\s+(\\w+)\\s*$").matcher(t);
             if (m.find()) {
                 String phrase = m.group(1).trim();
@@ -3065,12 +3071,8 @@ public class CommandEngine {
             clearPendingContact(ctx);
             return false;
         }
-        if (low.split("\\s+").length <= 4) {
-            reply.say(loc(lang, "I did not get that. Say the name, or say no to cancel.",
-                    "বুঝলাম না। নামটা বলো, নাহলে 'না' বললেই বাদ দেবো।",
-                    "समझा नहीं। नाम बोलो, या 'नहीं' बोलो तो रहने दूँगा।"));
-            return true;
-        }
+        // Not an answer: cancel silently and let it run as a fresh
+        // command - never re-ask (v4.9.78 pending hygiene).
         clearPendingContact(ctx);
         return false;
     }
@@ -3552,12 +3554,12 @@ public class CommandEngine {
      * handle() understands. Kept short on purpose - the free AI is
      * called with a GET URL, which cannot be very long. */
     private static String intentPrompt(String heard) {
-        return "You turn a spoken request into one app command. Reply with ONLY JSON like {\"cmd\": \"open youtube\"} or {\"cmd\": \"\"} if it is not an action. "
+        return "You turn a spoken request into one app command. The user speaks Bengali, Hindi, Banglish, Hinglish or English, often in broken or partial sentences - understand the INTENT behind any phrasing and map it to the CLOSEST action from the list below. Never invent an action that is not in the list. Reply with ONLY JSON like {\"cmd\": \"open youtube\", \"conf\": 90, \"ask\": \"\"} where conf is your confidence 0-100. If confidence is below 55 but it might be an action, set cmd to your best guess and ask to ONE short clarifying question IN THE USER'S OWN LANGUAGE AND SCRIPT. If it is plain chat or a question with no action, {\"cmd\": \"\", \"conf\": 0, \"ask\": \"\"}. "
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
                 + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day); who messaged today (only when asking who messaged today / today's message summary); my taught commands (only when asking which taught commands exist); my habits (only when asking what habits were learned); phone problem <the user's exact words> (only when describing a problem with the phone itself - net, battery, storage, sound, app not opening). If the user TEACHES a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), or says a phrase that might be a taught trigger, reply with the user's exact words as the cmd. "
-                + "Plain questions and chats get {\"cmd\": \"\"}. "
+                + "Plain questions and chats get empty cmd. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
 
@@ -3642,6 +3644,11 @@ public class CommandEngine {
     /** Pull the command out of the AI's answer. Prefers the JSON block;
      * if the free AI answered in plain words instead, takes the first
      * line when it already reads like a command. */
+    /** Pull the command out of the AI's answer (v4.9.78 powerful
+     * brain): confidence-gated. Low confidence returns an
+     * "\u0001ASK:" clarifying question in his language instead of
+     * doing the wrong thing or nothing; invented actions that do
+     * not start with a known verb are rejected the same way. */
     private static String extractCmd(String raw) {
         if (raw == null) return null;
         String s = raw.trim();
@@ -3649,8 +3656,19 @@ public class CommandEngine {
         int a = s.indexOf('{'), b = s.lastIndexOf('}');
         if (a >= 0 && b > a) {
             try {
-                String cmd = new JSONObject(s.substring(a, b + 1)).optString("cmd", "").trim();
-                if (!cmd.isEmpty()) return cmd.length() > 200 ? null : cmd;
+                JSONObject j = new JSONObject(s.substring(a, b + 1));
+                String cmd = j.optString("cmd", "").trim();
+                int conf = j.optInt("conf", 80);
+                String ask = j.optString("ask", "").trim();
+                if (cmd.isEmpty()) {
+                    return (!ask.isEmpty() && conf > 0)
+                            ? "\u0001ASK:" + ask : null;
+                }
+                if (cmd.length() > 200) return null;
+                if (conf < 55 || !knownCmdShape(cmd)) {
+                    return ask.isEmpty() ? null : "\u0001ASK:" + ask;
+                }
+                return cmd;
             } catch (Exception ignored) {}
         }
         String first = s.split("\n")[0].trim().replaceAll("^\"|\"$", "");
@@ -3659,10 +3677,34 @@ public class CommandEngine {
                 "weather", "time", "date", "news", "translate ", "calculate ", "set alarm",
                 "set timer", "turn flashlight", "turn wifi", "sos", "remind me", "remember ",
                 "meaning of ", "cricket", "what do you remember", "forget ",
-                "identify song", "email company", "plan ", "plan my day", "what did i say"}) {
+                "identify song", "email company", "plan ", "plan my day", "what did i say",
+                "phone problem"}) {
             if (low.startsWith(v)) return first.length() > 200 ? null : first;
         }
         return null;
+    }
+
+    /** Only built-in action shapes may run from AI routing. */
+    private static boolean knownCmdShape(String cmd) {
+        String low = cmd.toLowerCase(Locale.ENGLISH).trim();
+        String[] verbs = {"open ", "play ", "search ", "youtube search",
+                "turn ", "pause", "next song", "previous song", "missed calls",
+                "screen record", "stop recording", "call ", "whatsapp ",
+                "sms ", "weather", "time", "date", "news", "cricket",
+                "meaning of", "translate ", "calculate ", "set alarm",
+                "set timer", "remind me", "sos", "remember", "what do you remember",
+                "forget ", "read screen", "screen question", "draft reply",
+                "identify song", "danger alarm", "email company", "plan",
+                "what did i say", "who messaged today", "my taught commands",
+                "my habits", "phone problem", "scroll", "lock", "silent",
+                "volume", "brightness", "battery", "storage", "where am i",
+                "flashlight", "screenshot", "take a photo", "joke", "fact",
+                "quote", "advice", "horoscope", "crypto", "convert",
+                "good morning", "help"};
+        for (String v : verbs) if (low.startsWith(v)) return true;
+        // Exact-words passthrough (memory/teach/taught trigger in
+        // his own script) is a built path, not an invented action.
+        return hasIndicScript(cmd);
     }
 
     private static String langCode(String name) {

@@ -995,7 +995,7 @@ public class BrainStrong {
                 p.edit().putString("habit_offered_date", today())
                         .putString("habit_pending_cat", cat)
                         .putInt("habit_pending_style", style)
-                        .putLong("habit_pending_until", now + 10 * 60_000L)
+                        .putLong("habit_pending_until", now + 2 * 60_000L)
                         .putBoolean("habit_pending_spoken", speakNow)
                         .apply();
                 notify(ctx, "Black Mask AI", text);
