@@ -986,7 +986,10 @@ public class CommandEngine {
         // identifies. Before multi-step / play so "গান" words are
         // never turned into playing a song.
         if (SongRecognizer.isSongAsk(text, rawLow)) {
-            SongRecognizer.start(ctx, detectStyle(text, lang), reply);
+            boolean tune = text.contains("রিংটোন") || text.contains("সুর")
+                    || rawLow.contains("ringtone") || rawLow.contains("tune")
+                    || text.contains("रिंगटोन") || text.contains("धुन");
+            SongRecognizer.start(ctx, detectStyle(text, lang), reply, tune);
             return true;
         }
         // Company email (v4.9.71): "Jio কোম্পানিকে ইমেইল পাঠাও,

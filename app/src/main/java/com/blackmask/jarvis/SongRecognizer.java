@@ -60,6 +60,12 @@ public class SongRecognizer {
         }
         // Bengali: গান + question/identify word. Guard "গান চালাও/
         // গান শোনাও" (play a song) - those have no question word.
+        if (text.contains("রিংটোন") || text.contains("সুরটা")
+                || text.contains("সুর কোন") || l.contains("ringtone")
+                || l.contains("tune ta") || text.contains("रिंगटोन")
+                || text.contains("धुन")) {
+            return true;
+        }
         if (text.contains("গান") && (text.contains("কোন") || text.contains("চেন")
                 || text.contains("কী গান") || text.contains("কি গান")
                 || text.contains("গানটা কী") || text.contains("গানটা কি")
@@ -109,7 +115,15 @@ public class SongRecognizer {
      * Start recognition. Key path: record + Gemini. No key: ask
      * for one lyric line (pending state, next utterance answers).
      */
+    private static volatile boolean tuneMode = false;
+
     public static void start(Context ctx, int style, CommandEngine.Reply reply) {
+        start(ctx, style, reply, false);
+    }
+
+    public static void start(Context ctx, int style, CommandEngine.Reply reply,
+                             boolean tune) {
+        tuneMode = tune;
         if (active) {
             reply.say(loc(style, "I am already listening to the song.",
                     "আমি ইতিমধ্যে গানটা শুনছি।",
@@ -159,11 +173,12 @@ public class SongRecognizer {
                     .putInt("song_lyrics_style", style)
                     .apply();
             reply.say(loc(style,
-                    "To identify a song by listening, I need the free Gemini key "
-                            + "(Settings, GET FREE KEY). For now, say one line of the song "
-                            + "and I will try to identify it from the words.",
+                    "To identify a song or ringtone by listening, I need the free Gemini key "
+                            + "(Settings, GET FREE KEY). For now, say one line of the song, "
+                            + "or hum the tune / say where you heard it, and I will guess "
+                            + "from that - it will be a guess, not sure.",
                     "শুনে গান চিনতে ফ্রি Gemini key লাগবে (Settings-এ GET FREE KEY)। "
-                            + "এখন গানটার এক লাইন বলো, কথা শুনে চেনার চেষ্টা করছি।",
+                            + "এখন গানটার এক লাইন বলো, বা সুরটা গুনগুন করো / কোথায় শুনেছো বলো, সেটা থেকে আন্দাজ করছি — সেটা আন্দাজই হবে, নিশ্চিত নয়।",
                     "सुनकर गाना पहचानने के लिए फ्री Gemini key चाहिए "
                             + "(Settings में GET FREE KEY)। अभी गाने की एक लाइन बोलो, "
                             + "शब्दों से पहचानने की कोशिश करता हूँ।",
@@ -335,7 +350,7 @@ public class SongRecognizer {
             ByteArrayOutputStream pcm = new ByteArrayOutputStream();
             byte[] buf = new byte[3200];
             rec.startRecording();
-            long end = System.currentTimeMillis() + 8000;
+            long end = System.currentTimeMillis() + (tuneMode ? 12000 : 8000);
             while (System.currentTimeMillis() < end) {
                 if (gen != generation) return null; // stopped
                 int n = rec.read(buf, 0, buf.length);
@@ -398,12 +413,16 @@ public class SongRecognizer {
                 .getString("gemini_key", "");
         if (key.isEmpty()) return new String[]{null, "key empty"};
         String b64 = Base64.encodeToString(wav, Base64.NO_WRAP);
-        String prompt = "This audio clip was recorded from a phone speaker/microphone "
-                + "while a song was playing. Identify the song. If you are reasonably "
-                + "sure, reply in one or two short sentences with the song title and "
-                + "singer, and the movie or album if known. If you cannot identify it "
-                + "or are not sure, say plainly that you could not identify the song - "
-                + "never invent a title. If the clip has no music, say so. Reply ONLY in "
+        String prompt = "This audio clip was recorded from a phone speaker/microphone. "
+                + "It may be a song with lyrics, an instrumental tune, a phone ringtone "
+                + "(brand ringtones like Samsung, Xiaomi, Oppo, Vivo, iPhone, Nokia), "
+                + "a movie theme tune, or an alarm/notification tune. Identify it. "
+                + "If you are reasonably sure, reply in one or two short sentences: "
+                + "for a song give title and singer (movie/album if known); for a "
+                + "ringtone/tune give its name and where it is from (which phone brand, "
+                + "movie or original song). If you cannot identify it or are not sure, "
+                + "say plainly that you could not identify it - never invent a name. "
+                + "If the clip has no music, say so. Reply ONLY in "
                 + CommandEngine.stylePromptName(style) + ", no markdown.";
         String lastErr = "net";
         for (String model : new String[]{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
