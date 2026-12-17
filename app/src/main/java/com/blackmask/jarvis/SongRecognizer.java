@@ -38,6 +38,7 @@ public class SongRecognizer {
     private static volatile int lastRms = 0;
     private static volatile int lastRate = 0;
     private static volatile int lastBytes = 0;
+    private static volatile int lastClipPct = 0;
     private static volatile String lastModel = "";
     private static volatile int generation = 0;
     // Live paused by us for the clip (v4.9.77): resume afterwards.
@@ -286,7 +287,8 @@ public class SongRecognizer {
                 return;
             }
             diag(appCtx, "recorded peak=" + lastPeak + " rms=" + lastRms
-                    + " rate=" + lastRate + " bytes=" + lastBytes);
+                    + " clip=" + lastClipPct + "% rate=" + lastRate
+                    + " bytes=" + lastBytes);
             if (lastPeak < 180) {
                 active = false;
                 diag(appCtx, "too quiet, peak=" + lastPeak + " rms=" + lastRms);
@@ -300,6 +302,31 @@ public class SongRecognizer {
             }
             String[] res = askGeminiAudio(appCtx, wav, style);
             if (gen != generation) return;
+            // Two-pass (v4.9.79): unsure first time -> listen once
+            // more, longer, before giving up. Key/quota errors do
+            // not retry (same result), only unsure/empty answers.
+            if (isUnsure(res)) {
+                diag(appCtx, "first pass unsure, listening again longer");
+                deliver(appCtx, loc(style,
+                        "Not sure yet, listening once more...",
+                        "এখনো নিশ্চিত নই, আরেকবার শুনছি...",
+                        "अभी पक्का नहीं, एक बार और सुन रहा हूँ...",
+                        "Ekhono nishchit noi, arekbar shunchi...",
+                        "Abhi pakka nahi, ek baar aur sun raha hoon."));
+                try { Thread.sleep(1600); } catch (Exception ignored) {}
+                if (gen != generation) return;
+                fullMsOverride = 15000;
+                byte[] wav2 = recordWav(gen);
+                fullMsOverride = 0;
+                if (gen != generation) return;
+                if (wav2 != null && lastPeak >= 180) {
+                    diag(appCtx, "second clip peak=" + lastPeak
+                            + " rms=" + lastRms + " clip=" + lastClipPct + "%");
+                    String[] res2 = askGeminiAudio(appCtx, wav2, style);
+                    if (gen != generation) return;
+                    if (!isUnsure(res2) || res[0] == null) res = res2;
+                }
+            }
             active = false;
             String answer = res[0], err = res[1];
             diag(appCtx, err.isEmpty() ? "identified" : "failed: " + err);
@@ -334,7 +361,30 @@ public class SongRecognizer {
                 }
                 return;
             }
-            deliver(appCtx, ensureStyle(appCtx, clean(answer), style));
+            String finalAnswer = ensureStyle(appCtx, clean(answer), style);
+            if (!isUnsure(new String[]{answer, ""})) {
+                String q = clean(answer);
+                if (q.length() > 80) q = q.substring(0, 80);
+                appCtx.getSharedPreferences("context", Context.MODE_PRIVATE)
+                        .edit().putLong("song_youtube_time",
+                                System.currentTimeMillis())
+                        .putString("song_youtube_query", q)
+                        .putInt("song_youtube_style", style).apply();
+                finalAnswer = finalAnswer + " " + loc(style,
+                        "Shall I open it on YouTube?",
+                        "YouTube-এ খুলে দেবো?",
+                        "YouTube पर खोल दूँ?",
+                        "YouTube e khule debo?",
+                        "YouTube par khol dun?");
+            } else if (lastClipPct > 2) {
+                finalAnswer = finalAnswer + " " + loc(style,
+                        "The sound was too loud and breaking - keep the phone a little away from the speaker and ask again.",
+                        "আওয়াজটা খুব জোরে ফেটে যাচ্ছিল — ফোনটা স্পিকার থেকে একটু দূরে রেখে আবার বলো।",
+                        "आवाज़ बहुत तेज़ फट रही थी — फोन स्पीकर से थोड़ा दूर रखकर फिर बोलो।",
+                        "Awajta khub jore fete jacchilo — phone ta speaker theke ektu dure rekhe abar bolo.",
+                        "Awaz bahut tez phat rahi thi — phone speaker se thoda door rakhkar phir bolo.");
+            }
+            deliver(appCtx, finalAnswer);
           } finally {
             active = false;
             JarvisService.releaseMicAfterSong();
@@ -453,6 +503,62 @@ public class SongRecognizer {
         return true;
     }
 
+
+    private static boolean isUnsure(String[] res) {
+        if (res == null) return true;
+        String answer = res[0], err = res[1] == null ? "" : res[1];
+        if (err.startsWith("key") || err.startsWith("quota")) return false;
+        if (answer == null || answer.trim().isEmpty()) return true;
+        String a = answer.toLowerCase(Locale.ENGLISH);
+        return a.contains("could not identify") || a.contains("cannot identify")
+                || a.contains("can't identify") || a.contains("not sure")
+                || a.contains("no music") || a.contains("no song")
+                || answer.contains("পারলাম না") || answer.contains("পারছি না")
+                || answer.contains("নিশ্চিত নই") || answer.contains("গান নেই")
+                || answer.contains("नहीं पहचान") || answer.contains("पक्का नहीं");
+    }
+
+    /** After identifying, offer to open it on YouTube (v4.9.79):
+     * his yes opens search for the song; anything else cancels. */
+    public static boolean handlePendingYoutube(Context ctx, String text,
+                                               CommandEngine.Reply reply) {
+        SharedPreferences cp = ctx.getSharedPreferences("context",
+                Context.MODE_PRIVATE);
+        long t = cp.getLong("song_youtube_time", 0);
+        if (t == 0) return false;
+        if (System.currentTimeMillis() - t > 120000) {
+            cp.edit().remove("song_youtube_time").apply();
+            return false;
+        }
+        String query = cp.getString("song_youtube_query", "");
+        int style = cp.getInt("song_youtube_style", 1);
+        String low = text.toLowerCase(Locale.ENGLISH).trim();
+        boolean yes = text.contains("হ্যাঁ") || text.contains("খোলো")
+                || text.contains("চালাও") || text.contains("শোনাও")
+                || low.equals("yes") || low.equals("ok") || low.contains("kholo")
+                || low.contains("chalao") || text.contains("हाँ")
+                || text.contains("खोलो") || text.contains("चलाओ");
+        cp.edit().remove("song_youtube_time").apply();
+        if (!yes || query.isEmpty()) return false;
+        try {
+            String url = "https://www.youtube.com/results?search_query="
+                    + java.net.URLEncoder.encode(query, "UTF-8");
+            android.content.Intent i = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply.say(loc(style, "Opened it on YouTube.",
+                    "YouTube-এ খুলে দিলাম।", "YouTube पर खोल दिया।",
+                    "YouTube e khule dilam.", "YouTube par khol diya."));
+        } catch (Exception e) {
+            reply.say(loc(style, "Could not open YouTube.",
+                    "YouTube খুলতে পারলাম না।", "YouTube नहीं खोल पाया।",
+                    "YouTube khulte parlam na.", "YouTube nahi khol paya."));
+        }
+        return true;
+    }
+
     private static String clean(String s) {
         String out = s.trim().replace("**", "").replace("#", "").trim();
         if (out.length() > 600) out = out.substring(0, 600);
@@ -465,11 +571,14 @@ public class SongRecognizer {
      * hears sound - some phones give an initialized recorder that
      * reads only silence for one source. Falls back to a full MIC
      * clip so the too-quiet message stays honest). */
+    private static volatile int fullMsOverride = 0;
+
     private static byte[] recordWav(int gen) {
         int[] sources = {MediaRecorder.AudioSource.MIC,
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 MediaRecorder.AudioSource.DEFAULT};
-        int fullMs = tuneMode ? 12000 : 8000;
+        int fullMs = fullMsOverride > 0 ? fullMsOverride
+                : (tuneMode ? 15000 : 10000);
         for (int source : sources) {
             if (gen != generation) return null;
             byte[] probe = recordOnce(gen, source, 16000, 1500);
@@ -513,6 +622,7 @@ public class SongRecognizer {
             long end = System.currentTimeMillis() + millis;
             long sumSq = 0;
             long samples = 0;
+            long clipped = 0;
             int errors = 0;
             while (System.currentTimeMillis() < end) {
                 if (gen != generation) return null; // stopped
@@ -522,6 +632,7 @@ public class SongRecognizer {
                     for (int i = 0; i + 1 < n; i += 2) {
                         int v = Math.abs((short) ((buf[i] & 0xFF) | (buf[i + 1] << 8)));
                         if (v > lastPeak) lastPeak = v;
+                        if (v >= 32000) clipped++;
                         sumSq += (long) v * v;
                         samples++;
                     }
@@ -534,6 +645,7 @@ public class SongRecognizer {
             byte[] data = pcm.toByteArray();
             lastBytes = data.length;
             lastRms = samples > 0 ? (int) Math.sqrt(sumSq / samples) : 0;
+            lastClipPct = samples > 0 ? (int) (clipped * 100 / samples) : 0;
             if (data.length < rate / 2) return null; // under ~0.25s: mic problem
             return wavWrap(data, rate);
         } catch (Exception e) {
@@ -586,11 +698,13 @@ public class SongRecognizer {
                 + "It may be a song with lyrics, an instrumental tune, a phone ringtone "
                 + "(brand ringtones like Samsung, Xiaomi, Oppo, Vivo, iPhone, Nokia), "
                 + "a movie theme tune, or an alarm/notification tune. Identify it. "
-                + "If you are reasonably sure, reply in one or two short sentences: "
-                + "for a song give title and singer (movie/album if known); for a "
-                + "ringtone/tune give its name and where it is from (which phone brand, "
-                + "movie or original song). If you cannot identify it or are not sure, "
-                + "say plainly that you could not identify it - never invent a name. "
+                + "Reply in this order, short: song/tune name, singer (for a song), "
+                + "movie/album or where it is from (phone brand/movie/original song "
+                + "for a ringtone), and the next lyric line if it is a song and you "
+                + "know it. If you are only partly sure, start with the equivalent "
+                + "of 'It seems this is...' in the reply language - honest confidence, "
+                + "never invent a name. If you cannot identify it at all, say plainly "
+                + "that you could not identify it. "
                 + "If the clip has no music, say so. Reply ONLY in "
                 + CommandEngine.stylePromptName(style) + ", no markdown.";
         String lastErr = "net";

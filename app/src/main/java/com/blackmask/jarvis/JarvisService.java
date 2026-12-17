@@ -1394,40 +1394,59 @@ public class JarvisService extends Service {
             if (voices == null || voices.isEmpty()) return;
             boolean wantFemale = getSharedPreferences("jarvis", MODE_PRIVATE)
                     .getBoolean("voice_female", true);
-            // Rank every voice for this language, then TRY them in
-            // order (v4.9.78): a network female voice can silently
-            // fail setVoice offline and the engine falls back to a
-            // male default - that stray male line Arif heard. Only
-            // a voice that actually sets counts.
-            java.util.List<android.speech.tts.Voice> cands =
-                    new java.util.ArrayList<>();
-            for (android.speech.tts.Voice v : voices) {
-                if (v.getLocale().getLanguage().equals(locale.getLanguage())) {
-                    cands.add(v);
-                }
-            }
-            if (cands.isEmpty()) return;
-            cands.sort((a, b) -> voiceScore(b, locale, wantFemale)
-                    - voiceScore(a, locale, wantFemale));
-            android.speech.tts.Voice chosen = null;
-            for (android.speech.tts.Voice v : cands) {
-                if (tts.setVoice(v) == TextToSpeech.SUCCESS) {
-                    chosen = v;
-                    break;
-                }
-            }
-            if (chosen == null) return;
-            int gender = voiceGender(chosen);
-            boolean genderOk = wantFemale ? gender == 1 : gender == -1;
-            // No voice of the wanted gender actually settable:
-            // nudge pitch clearly toward it instead of plain male.
-            tts.setPitch(genderOk ? 1.0f : (wantFemale ? 1.35f : 0.85f));
-            String key = "voice_chosen_" + locale.getLanguage();
             android.content.SharedPreferences p =
                     getSharedPreferences("jarvis", MODE_PRIVATE);
+            String lang = locale.getLanguage();
+            // ONE pinned voice per language (v4.9.79, Arif: "একটা
+            // মেয়ে বলছে ঠিকই কিন্তু ওটা অন্য গলা" - the girl voice
+            // kept changing). Chosen once, cached, reused for every
+            // line; no per-line re-ranking, no network/local
+            // switching mid-conversation. Re-pick only if the
+            // pinned voice disappeared or no longer sets.
+            String pinKey = "voice_pinned_" + lang
+                    + (wantFemale ? "_female" : "_male");
+            String pinned = p.getString(pinKey, "");
+            android.speech.tts.Voice chosen = null;
+            if (!pinned.isEmpty()) {
+                for (android.speech.tts.Voice v : voices) {
+                    if (v.getName().equals(pinned)
+                            && v.getLocale().getLanguage().equals(lang)) {
+                        if (tts.setVoice(v) == TextToSpeech.SUCCESS) {
+                            chosen = v;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (chosen == null) {
+                java.util.List<android.speech.tts.Voice> cands =
+                        new java.util.ArrayList<>();
+                for (android.speech.tts.Voice v : voices) {
+                    if (v.getLocale().getLanguage().equals(lang)) {
+                        cands.add(v);
+                    }
+                }
+                if (cands.isEmpty()) return;
+                cands.sort((a, b) -> voiceScore(b, locale, wantFemale)
+                        - voiceScore(a, locale, wantFemale));
+                for (android.speech.tts.Voice v : cands) {
+                    if (tts.setVoice(v) == TextToSpeech.SUCCESS) {
+                        chosen = v;
+                        break;
+                    }
+                }
+                if (chosen == null) return;
+                p.edit().putString(pinKey, chosen.getName()).apply();
+            }
+            int gender = voiceGender(chosen);
+            boolean genderOk = wantFemale ? gender == 1 : gender == -1;
+            // Same pitch + rate everywhere, every line.
+            tts.setPitch(genderOk ? 1.0f : (wantFemale ? 1.35f : 0.85f));
+            tts.setSpeechRate(1.0f);
+            String key = "voice_chosen_" + lang;
             if (!chosen.getName().equals(p.getString(key, ""))) {
                 p.edit().putString(key, chosen.getName()).apply();
-                sendLog("BLACK MASK", "🔊 Voice (" + locale.getLanguage()
+                sendLog("BLACK MASK", "🔊 Voice (" + lang
                         + "): " + chosen.getName()
                         + (genderOk ? "" : wantFemale
                             ? " — এই ভাষায় মেয়েদের গলা ফোনে নেই, কাছের গলাটা ব্যবহার করছি।"

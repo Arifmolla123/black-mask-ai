@@ -867,6 +867,7 @@ public class CommandEngine {
         // Song lyrics line (v4.9.71, no-key route): the utterance
         // after "গানটার এক লাইন বলো" is the lyric line.
         if (SongRecognizer.handlePendingLyrics(ctx, text, reply)) return true;
+        if (SongRecognizer.handlePendingYoutube(ctx, text, reply)) return true;
 
         // Phone doctor follow-up (v4.9.78): the problem description
         // after "আমার মোবাইলে সমস্যা".

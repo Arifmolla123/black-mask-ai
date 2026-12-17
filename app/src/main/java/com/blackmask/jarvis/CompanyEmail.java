@@ -665,6 +665,79 @@ public class CompanyEmail {
         return "";
     }
 
+
+    /** Draft validation gate (v4.9.79, Arif's screenshot: Gmail
+     * opened with EMPTY subject and body only "Thank you for your
+     * assistance..." - the AI returned a closing-only draft and
+     * nothing checked it). A draft may open Gmail only if subject
+     * is real and body has greeting + his problem + a request +
+     * sign-off. Otherwise regenerate once, then template. */
+    private static boolean validDraft(String subject, String body,
+                                      String company, String problem) {
+        if (subject == null || body == null) return false;
+        String sub = subject.trim(), bod = body.trim();
+        if (sub.length() < 10 || sub.length() > 140) return false;
+        if (bod.length() < 140) return false;
+        String low = bod.toLowerCase(Locale.ENGLISH);
+        boolean greeting = low.startsWith("dear") || low.startsWith("hello")
+                || low.startsWith("respected") || low.contains("dear sir")
+                || low.contains("dear team") || low.contains("hello team");
+        boolean request = low.contains("please") || low.contains("request")
+                || low.contains("resolve") || low.contains("help")
+                || low.contains("refund") || low.contains("look into");
+        boolean signoff = bod.contains("Arif");
+        int lines = bod.split("\n").length;
+        // Body must actually talk about his problem/company, not
+        // just a closing line: a significant word from the problem
+        // (or the company name) must appear.
+        boolean about = company != null && !company.isEmpty()
+                && low.contains(company.toLowerCase(Locale.ENGLISH));
+        if (!about && problem != null) {
+            for (String w : problem.toLowerCase(Locale.ENGLISH)
+                    .split("[^a-z0-9]+")) {
+                if (w.length() >= 4 && low.contains(w)) { about = true; break; }
+            }
+        }
+        // Bengali/Hindi problem words: any 4+ char token present.
+        if (!about && problem != null) {
+            for (String w : problem.split("\\s+")) {
+                if (w.length() >= 4 && bod.contains(w)) { about = true; break; }
+            }
+        }
+        return greeting && request && signoff && lines >= 4 && about;
+    }
+
+    private static String[] templateDraft(String company, String problem) {
+        String prob = problem == null ? "" : problem.trim();
+        String low = prob.toLowerCase(Locale.ENGLISH);
+        String subject;
+        if (prob.contains("ফেরত") || prob.contains("রিফান্ড")
+                || low.contains("refund")) {
+            subject = "Refund request - help needed from " + company;
+        } else if (prob.contains("নেট") || prob.contains("রিচার্জ")
+                || low.contains("network") || low.contains("recharge")
+                || low.contains("internet")) {
+            subject = "Network/internet problem - urgent help needed";
+        } else if (prob.contains("অর্ডার") || prob.contains("ডেলিভারি")
+                || low.contains("order") || low.contains("delivery")) {
+            subject = "Problem with my order - help needed";
+        } else if (prob.contains("অ্যাকাউন্ট") || low.contains("account")) {
+            subject = "Account problem - help needed from " + company;
+        } else {
+            subject = "Help needed regarding my problem with " + company;
+        }
+        String body = "Dear " + company + " Support Team,\n\n"
+                + "I am writing about the following problem: " + prob + "\n\n"
+                + "This problem is causing me a lot of trouble, so please "
+                + "look into it and help me resolve it at the earliest. "
+                + "If you need any more details from my side, please let "
+                + "me know and I will share them.\n\n"
+                + "Thank you for your assistance. I look forward to "
+                + "hearing from you soon.\n\n"
+                + "Regards,\nArif";
+        return new String[]{subject, body};
+    }
+
     /** AI step 2: draft the email, then ask for send confirmation. */
     private static void draftEmail(Context ctx, int style) {
         SharedPreferences p = cp(ctx);
@@ -699,33 +772,48 @@ public class CompanyEmail {
                           + "earlier email. ")
                     + "Reply with ONLY JSON: {\"subject\":\"...\",\"body\":\"...\"} "
                     + "where body uses \\n for line breaks.";
-            String raw = CommandEngine.aiChatReply(appCtx, prompt);
-            JSONObject j = parseJson(raw);
-            String subject = j == null ? "" : j.optString("subject", "").trim();
-            String body = j == null ? "" : j.optString("body", "").trim();
+            String subject = "", body = "";
+            for (int attempt = 0; attempt < 2; attempt++) {
+                String usePrompt = attempt == 0 ? prompt
+                        : prompt + " IMPORTANT: your previous draft was "
+                          + "incomplete (empty subject or only a closing "
+                          + "line). Write the COMPLETE email now: a real "
+                          + "subject mentioning the problem, greeting, "
+                          + "the problem in detail, your request, and "
+                          + "sign-off as Arif. Subject must not be empty "
+                          + "and body must be at least 5 lines.";
+                String raw = CommandEngine.aiChatReply(appCtx, usePrompt);
+                JSONObject j = parseJson(raw);
+                subject = j == null ? "" : j.optString("subject", "").trim();
+                body = j == null ? "" : j.optString("body", "").trim();
+                // Some models put subject inside body first line.
+                if (subject.isEmpty() && body.toLowerCase(Locale.ENGLISH)
+                        .startsWith("subject:")) {
+                    int nl = body.indexOf('\n');
+                    if (nl > 0) {
+                        subject = body.substring(8, nl).trim();
+                        body = body.substring(nl + 1).trim();
+                    }
+                }
+                if (validDraft(subject, body, company, problem)) break;
+                diag(appCtx, "draft attempt " + (attempt + 1)
+                        + " invalid subjectLen=" + subject.length()
+                        + " bodyLen=" + body.length());
+                subject = ""; body = "";
+            }
             if (subject.isEmpty() || body.isEmpty()) {
-                // Plain fallback draft from his own words.
-                subject = "Help needed: " + problem;
-                if (subject.length() > 80) subject = subject.substring(0, 80);
-                body = "Dear " + company + " Support Team,\n\n"
-                        + "I am facing this problem: " + problem + "\n\n"
-                        + "Please help me resolve this at the earliest.\n\n"
-                        + "Thank you,\nArif";
+                // Solid local template from his own words - Gmail
+                // must never open with empty subject/closing only.
+                String[] td = templateDraft(company, problem);
+                subject = td[0]; body = td[1];
+                diag(appCtx, "template draft used");
             }
             cp(appCtx).edit().putString("email_subject", subject)
                     .putString("email_body", body).apply();
             saveState(appCtx, "await_send_confirm", style);
             JarvisService.logLine(appCtx, "BLACK MASK",
-                    loc(style, "Email to " + company + " (" + address + ")\nSubject: " + subject
-                                    + "\n" + body,
-                            company + "-কে ইমেইল (" + address + ")\nবিষয়: " + subject
-                                    + "\n" + body,
-                            company + " को ईमेल (" + address + ")\nविषय: " + subject
-                                    + "\n" + body,
-                            company + " ke email (" + address + ")\nSubject: " + subject
-                                    + "\n" + body,
-                            company + " ko email (" + address + ")\nSubject: " + subject
-                                    + "\n" + body));
+                    "To: " + address + "\nSubject: " + subject
+                            + "\n\n" + body);
             ArrayList<String> chunks = new ArrayList<>();
             chunks.add(loc(style,
                     "In short: email to " + company + " (" + address + ") about your problem, subject: " + subject + ".",
@@ -814,14 +902,18 @@ public class CompanyEmail {
 
     private static boolean openCompose(Context ctx, String address,
                                        String subject, String body) {
-        // Gmail app first (he asked for Gmail), then any mailto app,
-        // then a chooser. Returns false only if nothing opened -
-        // the caller must not claim Gmail opened when it did not.
+        // v4.9.79: ACTION_SENDTO + mailto URI + extras is
+        // unreliable - Gmail may drop EXTRA_SUBJECT/TEXT when a
+        // mailto data URI is present (Arif's screenshot: empty
+        // subject). ACTION_SEND message/rfc822 with extras
+        // prefills reliably; mailto fallback carries subject/body
+        // inside the URI query itself.
         for (String pkg : new String[]{"com.google.android.gm", null}) {
             try {
-                Intent i = new Intent(Intent.ACTION_SENDTO,
-                        Uri.parse("mailto:" + Uri.encode(address)));
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("message/rfc822");
                 if (pkg != null) i.setPackage(pkg);
+                i.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
                 i.putExtra(Intent.EXTRA_SUBJECT, subject);
                 i.putExtra(Intent.EXTRA_TEXT, body);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -830,14 +922,12 @@ public class CompanyEmail {
             } catch (Exception ignored) {}
         }
         try {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("message/rfc822");
-            i.putExtra(Intent.EXTRA_EMAIL, new String[]{address});
-            i.putExtra(Intent.EXTRA_SUBJECT, subject);
-            i.putExtra(Intent.EXTRA_TEXT, body);
+            String uri = "mailto:" + Uri.encode(address)
+                    + "?subject=" + Uri.encode(subject)
+                    + "&body=" + Uri.encode(body);
+            Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse(uri));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(Intent.createChooser(i, "Send email")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            ctx.startActivity(i);
             return true;
         } catch (Exception e) {
             return false;
