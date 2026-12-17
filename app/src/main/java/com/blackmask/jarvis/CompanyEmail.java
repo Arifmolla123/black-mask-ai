@@ -267,6 +267,8 @@ public class CompanyEmail {
                 .remove("email_problem").remove("email_address")
                 .remove("email_subject").remove("email_body")
                 .remove("email_detail_asked").remove("email_candidates")
+                .remove("email_detail_queue").remove("email_detail_current")
+                .remove("email_detail_answers").remove("email_detail_prefix")
                 .remove("email_tone").remove("email_detail_rounds")
                 .remove("email_prev_subject")
                 .remove("email_time").remove("email_search_token").apply();
@@ -437,44 +439,129 @@ public class CompanyEmail {
         return miss;
     }
 
+    /** Company-based detail questions (v4.9.79, Arif: "ইমেইল
+     * লিখে ও নিজে থেকে জিজ্ঞাসা করবে কি কি পাঠাতে হবে যেমন নম্বর,
+     * আমার জিমেইল - কোম্পানির উপর ভিত্তি করে ও প্রশ্ন করবে এবং ঠিক
+     * তাই যুক্ত করে দেবে"): telecom asks mobile + since when,
+     * bank asks account last 4 digits (never PIN/password),
+     * shopping asks order id + amount, generic asks name/mobile/
+     * own email. One by one, skippable, answers inserted into
+     * the draft; his own name/mobile/email remembered for next
+     * time so he is not asked again. */
+    private static java.util.List<String> detailQueue(Context ctx) {
+        String company = cp(ctx).getString("email_company", "");
+        String address = cp(ctx).getString("email_address", "");
+        String problem = cp(ctx).getString("email_problem", "");
+        String all = (company + " " + address + " " + problem)
+                .toLowerCase(Locale.ENGLISH);
+        java.util.List<String> q = new java.util.ArrayList<>();
+        boolean telecom = all.contains("jio") || all.contains("airtel")
+                || all.contains("bsnl") || all.contains("vodafone")
+                || problem.contains("নেট") || problem.contains("রিচার্জ")
+                || problem.contains("সিম");
+        boolean bank = all.contains("bank") || all.contains("sbi")
+                || all.contains("hdfc") || all.contains("icici")
+                || problem.contains("ব্যাংক") || problem.contains("অ্যাকাউন্ট");
+        boolean shop = all.contains("flipkart") || all.contains("amazon")
+                || all.contains("myntra") || all.contains("meesho")
+                || problem.contains("অর্ডার") || problem.contains("ডেলিভারি");
+        boolean hasNumber = problem.matches(".*\\d{6,}.*");
+        if (telecom) {
+            if (!hasNumber && cp(ctx).getString("email_own_mobile", "").isEmpty())
+                q.add("mobile");
+            q.add("since");
+        } else if (bank) {
+            q.add("account_last4");
+            q.add("since");
+        } else if (shop) {
+            if (!problem.matches(".*\\d{4,}.*")) q.add("order_id");
+            q.add("amount");
+        } else {
+            if (cp(ctx).getString("email_own_name", "").isEmpty()) q.add("name");
+            if (!hasNumber && cp(ctx).getString("email_own_mobile", "").isEmpty())
+                q.add("mobile");
+            if (cp(ctx).getString("email_own_email", "").isEmpty())
+                q.add("own_email");
+            q.add("since");
+        }
+        // Drop questions already answered in his problem words.
+        java.util.List<String> miss = missingDetails(problem);
+        q.removeIf(k -> k.equals("since") && !miss.contains("since"));
+        return q;
+    }
+
+    private static String detailQuestion(String key, int style) {
+        switch (key) {
+            case "mobile": return loc(style,
+                    "What is your mobile number? The company may call you. Say it, or say skip.",
+                    "তোমার মোবাইল নম্বরটা বলো, কোম্পানি কল করতে পারে। না দিতে চাইলে বলো বাদ দাও।",
+                    "तुम्हारा मोबाइल नंबर बताओ, कंपनी कॉल कर सकती है। नहीं देना तो बोलो छोड़ दो।",
+                    "Tomar mobile number ta bolo, company call korte pare. Na dite chaile bolo baad dao.",
+                    "Tumhara mobile number batao, company call kar sakti hai. Nahi dena to bolo chhod do.");
+            case "since": return loc(style,
+                    "Since when is this problem? Or say skip.",
+                    "সমস্যাটা কবে থেকে হচ্ছে? না জানলে বলো বাদ দাও।",
+                    "समस्या कब से है? नहीं पता तो बोलो छोड़ दो।",
+                    "Somossata kobe theke hocche? Na janle bolo baad dao.",
+                    "Samasya kab se hai? Nahi pata to bolo chhod do.");
+            case "account_last4": return loc(style,
+                    "Tell me only the LAST 4 digits of your account number. Never give your PIN or password. Or say skip.",
+                    "অ্যাকাউন্ট নম্বরের শুধু শেষ ৪টা অঙ্ক বলো। পিন বা পাসওয়ার্ড কখনো দেবে না। না দিতে চাইলে বলো বাদ দাও।",
+                    "अकाउंट नंबर के सिर्फ आखिरी 4 अंक बताओ। पिन या पासवर्ड कभी मत देना। नहीं देना तो बोलो छोड़ दो।",
+                    "Account number er shudhu shesh 4ta onko bolo. Pin ba password kokhono debe na. Na dite chaile bolo baad dao.",
+                    "Account number ke sirf aakhiri 4 ank batao. Pin ya password kabhi mat dena. Nahi dena to bolo chhod do.");
+            case "order_id": return loc(style,
+                    "What is the order id? Or say skip.",
+                    "অর্ডার আইডিটা বলো। না জানলে বলো বাদ দাও।",
+                    "ऑर्डर आईडी बताओ। नहीं पता तो बोलो छोड़ दो।",
+                    "Order id ta bolo. Na janle bolo baad dao.",
+                    "Order id batao. Nahi pata to bolo chhod do.");
+            case "amount": return loc(style,
+                    "How much money is involved? Or say skip.",
+                    "কত টাকার ব্যাপার? না জানলে বলো বাদ দাও।",
+                    "कितने पैसे की बात है? नहीं पता तो बोलो छोड़ दो।",
+                    "Koto takar bepar? Na janle bolo baad dao.",
+                    "Kitne paise ki baat hai? Nahi pata to bolo chhod do.");
+            case "name": return loc(style,
+                    "What name shall I write in the email? Or say skip.",
+                    "ইমেইলে কোন নাম লিখবো? না বলতে চাইলে বলো বাদ দাও।",
+                    "ईमेल में कौन सा नाम लिखूँ? नहीं बताना तो बोलो छोड़ दो।",
+                    "Email e kon nam likhbo? Na bolte chaile bolo baad dao.",
+                    "Email mein kaun sa naam likhun? Nahi batana to bolo chhod do.");
+            case "own_email": return loc(style,
+                    "What is your own email address for their reply? Or say skip.",
+                    "তোমার নিজের ইমেইল ঠিকানাটা বলো, ওরা ওখানে উত্তর দেবে। না দিতে চাইলে বলো বাদ দাও।",
+                    "तुम्हारा अपना ईमेल पता बताओ, वे वहाँ जवाब देंगे। नहीं देना तो बोलो छोड़ दो।",
+                    "Tomar nijer email thikanata bolo, ora okhane uttor debe. Na dite chaile bolo baad dao.",
+                    "Tumhara apna email pata batao, ve wahan jawab denge. Nahi dena to bolo chhod do.");
+            default: return "";
+        }
+    }
+
     private static void maybeAskDetail(Context ctx, int style,
                                        CommandEngine.Reply reply) {
-        String problem = cp(ctx).getString("email_problem", "");
-        java.util.List<String> miss = missingDetails(problem);
-        int rounds = cp(ctx).getInt("email_detail_rounds", 0);
-        // Only ask when the problem is thin overall and we have
-        // not already asked twice - never nag, never restart.
-        if (!miss.isEmpty() && rounds < 2
-                && (problem.length() < 70 || rounds == 0 && miss.size() >= 2)) {
-            cp(ctx).edit().putInt("email_detail_rounds", rounds + 1)
-                    .putBoolean("email_detail_asked", true).apply();
-            saveState(ctx, "await_detail", style);
-            StringBuilder askBn = new StringBuilder("লেখার আগে শুধু এটা বলো: ");
-            StringBuilder askEn = new StringBuilder("Before I write, just tell me: ");
-            boolean first = true;
-            for (String m : miss) {
-                if (!first) { askBn.append(", "); askEn.append(", "); }
-                first = false;
-                if (m.equals("since")) {
-                    askBn.append("সমস্যাটা কবে থেকে");
-                    askEn.append("since when is the problem");
-                } else if (m.equals("id")) {
-                    askBn.append("নম্বর/অর্ডার আইডি থাকলে সেটা");
-                    askEn.append("your number/order id if you have one");
-                } else {
-                    askBn.append("কী চাও — ঠিক করা নাকি টাকা ফেরত");
-                    askEn.append("what you want - a fix or money back");
-                }
-            }
-            askBn.append("। না হলে বলো এখনই লেখো।");
-            askEn.append(". Or say write it now.");
-            reply.say(loc(style, askEn.toString(), askBn.toString(),
-                    "लिखने से पहले बस यह बताओ: समस्या कब से है, नंबर/ऑर्डर आईडी है तो वह, और क्या चाहिए - ठीक करना या पैसे वापस। नहीं तो बोलो अभी लिखो।",
-                    "Lekhar age shudhu eta bolo: somossata kobe theke, number/order id thakle seta, ar ki chao — thik kora naki taka ferot. Na hole bolo ekhoni lekho.",
-                    "Likhne se pehle bas yeh batao: samasya kab se hai, number/order id hai to woh, aur kya chahiye - theek karna ya paise wapas. Nahi to bolo abhi likho."));
+        String queueStr = cp(ctx).getString("email_detail_queue", null);
+        java.util.List<String> q = new java.util.ArrayList<>();
+        if (queueStr == null) {
+            q = detailQueue(ctx);
+        } else if (!queueStr.isEmpty()) {
+            q.addAll(java.util.Arrays.asList(queueStr.split(",")));
+        }
+        if (q.isEmpty()) {
+            cp(ctx).edit().remove("email_detail_queue")
+                    .remove("email_detail_current").apply();
+            draftEmail(ctx, style);
             return;
         }
-        draftEmail(ctx, style);
+        String key = q.remove(0);
+        cp(ctx).edit().putString("email_detail_queue",
+                        String.join(",", q))
+                .putString("email_detail_current", key)
+                .putBoolean("email_detail_asked", true).apply();
+        saveState(ctx, "await_detail", style);
+        String prefix = cp(ctx).getString("email_detail_prefix", "");
+        cp(ctx).edit().remove("email_detail_prefix").apply();
+        reply.say(prefix + detailQuestion(key, style));
     }
 
     /** AI step 1: extract company + problem, find official email. */
@@ -707,7 +794,8 @@ public class CompanyEmail {
         return greeting && request && signoff && lines >= 4 && about;
     }
 
-    private static String[] templateDraft(String company, String problem) {
+    private static String[] templateDraft(String company, String problem,
+                                         String details, String contact) {
         String prob = problem == null ? "" : problem.trim();
         String low = prob.toLowerCase(Locale.ENGLISH);
         String subject;
@@ -734,7 +822,11 @@ public class CompanyEmail {
                 + "me know and I will share them.\n\n"
                 + "Thank you for your assistance. I look forward to "
                 + "hearing from you soon.\n\n"
-                + "Regards,\nArif";
+                + (details == null || details.isEmpty() ? ""
+                    : "\n\nDetails:\n" + details)
+                + "\n\nRegards,\nArif"
+                + (contact == null || contact.isEmpty() ? ""
+                    : "\n" + contact.trim());
         return new String[]{subject, body};
     }
 
@@ -750,6 +842,14 @@ public class CompanyEmail {
         final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
             String tone = cp(appCtx).getString("email_tone", "");
+            String detailAnswers = cp(appCtx).getString("email_detail_answers", "");
+            String ownName = cp(appCtx).getString("email_own_name", "");
+            String ownMobile = cp(appCtx).getString("email_own_mobile", "");
+            String ownEmail = cp(appCtx).getString("email_own_email", "");
+            String contactBlock = "";
+            if (!ownName.isEmpty()) contactBlock += "Name: " + ownName + "\n";
+            if (!ownMobile.isEmpty()) contactBlock += "Mobile: " + ownMobile + "\n";
+            if (!ownEmail.isEmpty()) contactBlock += "Email: " + ownEmail + "\n";
             String prevSubject = cp(appCtx).getString("email_prev_subject", "");
             String prompt = "Write a professional customer-support email in English. "
                     + "Company: " + company + ". The customer's problem and details, in his "
@@ -758,6 +858,12 @@ public class CompanyEmail {
                     + "said); his number/order id (only if he gave one); exactly what he "
                     + "wants (fix, replacement or refund - only what he asked); a request "
                     + "for resolution within a reasonable time; sign off with the name Arif. "
+                    + (detailAnswers.isEmpty() ? ""
+                        : "Details he gave when asked (insert exactly these, "
+                          + "in proper places): " + detailAnswers + ". ")
+                    + (contactBlock.isEmpty() ? ""
+                        : "End the email with this contact section exactly:\n"
+                          + contactBlock)
                     + "Use dates and amounts ONLY from his words - never invent account "
                     + "numbers, order ids, dates or amounts he did not give. "
                     + (tone.equals("strong")
@@ -804,7 +910,7 @@ public class CompanyEmail {
             if (subject.isEmpty() || body.isEmpty()) {
                 // Solid local template from his own words - Gmail
                 // must never open with empty subject/closing only.
-                String[] td = templateDraft(company, problem);
+                String[] td = templateDraft(company, problem, detailAnswers, contactBlock);
                 subject = td[0]; body = td[1];
                 diag(appCtx, "template draft used");
             }
@@ -1107,22 +1213,76 @@ public class CompanyEmail {
                 return false;
             }
             case "await_detail": {
-                if (isYes(text) && !isNo(text)
-                        || text.contains("এখনই লেখো")
-                        || text.toLowerCase(Locale.ENGLISH).contains("write it now")) {
+                String key = p.getString("email_detail_current", "");
+                String lowD = text.toLowerCase(Locale.ENGLISH);
+                boolean skip = text.contains("জানি না") || text.contains("জানিনা")
+                        || text.contains("বাদ দাও") || text.contains("বাদ")
+                        || text.contains("নেই") || lowD.contains("skip")
+                        || lowD.contains("don't know") || text.contains("नहीं पता")
+                        || text.contains("छोड़ दो") || isNo(text);
+                boolean writeNow = text.contains("এখনই লেখো")
+                        || lowD.contains("write it now") || text.contains("এখনই লিখে");
+                if (writeNow) {
+                    cp(ctx).edit().putString("email_detail_queue", "").apply();
                     draftEmail(ctx, style);
                     return true;
                 }
-                if (!isNo(text)) {
-                    String prob = p.getString("email_problem", "");
-                    cp(ctx).edit().putString("email_problem",
-                            prob + " " + text).apply();
-                    // Ask only what is STILL missing (max 2 rounds),
-                    // never re-ask answered things, never restart.
+                // Never accept PIN/password/OTP for email.
+                boolean secret = text.contains("পাসওয়ার্ড") || text.contains("পিন")
+                        || lowD.contains("password") || lowD.contains("otp")
+                        || lowD.matches(".*\\bpin\\b.*");
+                if (secret) {
+                    cp(ctx).edit().putString("email_detail_prefix",
+                            loc(style,
+                                "Careful - never give PIN, password or OTP to anyone, I will not write it in the email. ",
+                                "সাবধান — পিন, পাসওয়ার্ড বা OTP কাউকে দেবে না, আমি ইমেইলে লিখবো না। ",
+                                "सावधान — पिन, पासवर्ड या OTP किसी को मत देना, मैं ईमेल में नहीं लिखूँगा। ",
+                                "Sabdhan — pin, password ba OTP kauke debe na, ami email e likhbo na. ",
+                                "Savdhan — pin, password ya OTP kisi ko mat dena, main email mein nahi likhunga. "))
+                            .apply();
                     maybeAskDetail(ctx, style, reply);
                     return true;
                 }
-                draftEmail(ctx, style);
+                if (!skip && !key.isEmpty()) {
+                    String label;
+                    switch (key) {
+                        case "mobile": label = "My mobile number"; break;
+                        case "since": label = "Problem since"; break;
+                        case "account_last4": label = "Account last 4 digits"; break;
+                        case "order_id": label = "Order id"; break;
+                        case "amount": label = "Amount"; break;
+                        case "name": label = "My name"; break;
+                        case "own_email": label = "My email"; break;
+                        default: label = key;
+                    }
+                    String ans = p.getString("email_detail_answers", "");
+                    ans = (ans.isEmpty() ? "" : ans + "\n") + label + ": " + text.trim();
+                    SharedPreferences.Editor ed = cp(ctx).edit()
+                            .putString("email_detail_answers", ans);
+                    // Remember his own details for next time.
+                    boolean remembered = false;
+                    if (key.equals("name")) {
+                        ed.putString("email_own_name", text.trim());
+                        remembered = true;
+                    } else if (key.equals("mobile")) {
+                        ed.putString("email_own_mobile", text.trim());
+                        remembered = true;
+                    } else if (key.equals("own_email")) {
+                        Matcher em = EMAIL_RE.matcher(text);
+                        if (em.find()) ed.putString("email_own_email", em.group());
+                        remembered = true;
+                    }
+                    if (remembered) {
+                        ed.putString("email_detail_prefix", loc(style,
+                                "Noted and remembered - next time I will not ask again. ",
+                                "নিলাম, মনে রেখে দিলাম — পরের বার আর জিজ্ঞেস করবো না। ",
+                                "नोट किया, याद रख लिया — अगली बार फिर नहीं पूछूँगा। ",
+                                "Nilam, mone rekhe dilam — porer bar ar jiggesh korbo na. ",
+                                "Note kiya, yaad rakh liya — agli baar phir nahi puchhunga. "));
+                    }
+                    ed.apply();
+                }
+                maybeAskDetail(ctx, style, reply);
                 return true;
             }
             case "await_address_confirm": {
