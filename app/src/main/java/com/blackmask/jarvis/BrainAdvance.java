@@ -890,6 +890,14 @@ public class BrainAdvance {
      *  reminders set before v4.9.73 were never listed, so only new
      *  ones appear (honest limit). */
     public static void noteReminder(Context ctx, long when, String what, boolean daily) {
+        noteReminder(ctx, when, what, daily ? "daily" : "", "reminder");
+    }
+
+    /** Record with kind + repeat (v4.9.80): deduped, so re-arming
+     *  after reboot never duplicates the list, and cancel/edit by
+     *  meaning can find the exact PendingIntent again. */
+    public static void noteReminder(Context ctx, long when, String what,
+                                    String repeat, String kind) {
         try {
             SharedPreferences p = pp(ctx);
             JSONArray arr;
@@ -899,14 +907,64 @@ public class BrainAdvance {
             long cutoff = System.currentTimeMillis() - 24L * 3600_000L;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject r = arr.optJSONObject(i);
-                if (r != null && (r.optBoolean("daily") || r.optLong("when") > cutoff)) keep.put(r);
+                if (r == null) continue;
+                boolean repeats = r.optBoolean("daily")
+                        || !r.optString("repeat").isEmpty();
+                if (!repeats && r.optLong("when") <= cutoff) continue;
+                if (r.optLong("when") == when
+                        && what.equals(r.optString("what"))
+                        && (kind == null ? "reminder" : kind)
+                                .equals(r.optString("kind", "reminder"))) {
+                    continue; // dedupe: re-added below
+                }
+                keep.put(r);
             }
             JSONObject r = new JSONObject();
             r.put("when", when);
             r.put("what", what);
-            r.put("daily", daily);
+            r.put("daily", "daily".equals(repeat));
+            r.put("repeat", repeat == null ? "" : repeat);
+            r.put("kind", kind == null ? "reminder" : kind);
             keep.put(r);
             p.edit().putString("reminders", keep.toString()).commit();
+        } catch (Exception ignored) {}
+    }
+
+    /** Re-arm recorded reminders/alarms after reboot or app update
+     *  (v4.9.80: only plans were re-armed before, so every reminder
+     *  and alarm silently died on reboot). Past one-time reminders
+     *  under 12h late fire soon; daily/weekly roll to next slot. */
+    public static void rearmReminders(Context ctx) {
+        try {
+            JSONArray arr;
+            try {
+                arr = new JSONArray(pp(ctx).getString("reminders", "[]"));
+            } catch (Exception e) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject r = arr.optJSONObject(i);
+                if (r == null) continue;
+                long when = r.optLong("when");
+                String what = r.optString("what");
+                String kind = r.optString("kind", "reminder");
+                String repeat = r.optString("repeat",
+                        r.optBoolean("daily") ? "daily" : "");
+                if ("daily".equals(repeat) || "weekly".equals(repeat)) {
+                    long step = "daily".equals(repeat)
+                            ? 24L * 3600_000L : 7L * 24L * 3600_000L;
+                    while (when <= now) when += step;
+                    CommandEngine.scheduleReminderStatus(ctx, when, what,
+                            kind, repeat);
+                } else if (when > now) {
+                    CommandEngine.scheduleReminderStatus(ctx, when, what,
+                            kind, repeat);
+                } else if (when > now - 12L * 3600_000L) {
+                    CommandEngine.scheduleReminderStatus(ctx,
+                            now + 60_000L, what, kind, repeat);
+                }
+            }
         } catch (Exception ignored) {}
     }
 
@@ -1010,7 +1068,7 @@ public class BrainAdvance {
         String todayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
                 .format(new Date());
         for (String[] kv : CommandEngine.listMemories(ctx)) {
-            if (todayKey.equals(kv[0].trim())) {
+            if (kv[0].trim().startsWith(todayKey)) {
                 facts.add(loc(style, "Today: " + kv[1],
                         "আজ: " + kv[1], "आज: " + kv[1],
                         "Aaj: " + kv[1], "Aaj: " + kv[1]));

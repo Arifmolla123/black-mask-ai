@@ -69,8 +69,15 @@ public class MemoryActivity extends Activity {
             // Password/PIN/banking entries masked by default;
             // tap the row to reveal that entry (Arif's own data).
             boolean sensitive = CommandEngine.isSensitiveMemory(kv[0], kv[1]);
-            tv.setText(sensitive ? kv[0] + ": •••  (tap to see)"
-                    : kv[0] + ": " + kv[1]);
+            // Past dated events marked done (v4.9.80).
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                    java.util.Locale.ENGLISH).format(new java.util.Date());
+            boolean past = kv[0].trim().matches("\\d{4}-\\d{2}-\\d{2}.*")
+                    && kv[0].trim().substring(0, 10).compareTo(today) < 0;
+            tv.setText((sensitive ? kv[0] + ": •••  (tap to see)"
+                    : kv[0] + ": " + kv[1])
+                    + (past ? "  ✓ হয়ে গেছে" : ""));
+            if (past) tv.setTextColor(0xff7a8699);
             if (sensitive) {
                 final String full = kv[0] + ": " + kv[1];
                 final String masked = kv[0] + ": •••  (tap to see)";

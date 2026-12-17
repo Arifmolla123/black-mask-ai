@@ -22,6 +22,8 @@ public class BootReceiver extends BroadcastReceiver {
             }
             // Scheduled plans (v4.9.73) survive reboot / app update.
             BrainAdvance.rearmAll(context);
+            // Reminders/alarms too (v4.9.80: they died on reboot).
+            BrainAdvance.rearmReminders(context);
             // Anti-theft (v4.9.7): after a restart the phone comes back
             // locked - quietly send its location to the trusted number.
             // (Not after an app update - that is not a restart.)

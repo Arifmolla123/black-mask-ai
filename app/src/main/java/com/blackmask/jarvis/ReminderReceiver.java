@@ -19,6 +19,29 @@ public class ReminderReceiver extends BroadcastReceiver {
         String text = intent.getStringExtra("text");
         if (text == null || text.isEmpty()) text = "Reminder!";
         String kind = intent.getStringExtra("kind");
+        String repeat = intent.getStringExtra("repeat");
+        // Fired state for voice snooze ("আরো ৫ মিনিট") + diagnostics.
+        try {
+            context.getSharedPreferences("context", Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong("reminder_fired_at", System.currentTimeMillis())
+                    .putString("reminder_fired_what", text)
+                    .putString("reminder_fired_kind",
+                            kind == null ? "reminder" : kind)
+                    .apply();
+            CommandEngine.diagReminder(context, "fired ✓ " + text);
+        } catch (Exception ignored) {}
+        // Daily/weekly: arm the next occurrence now.
+        if ("daily".equals(repeat) || "weekly".equals(repeat)) {
+            long step = "daily".equals(repeat)
+                    ? 24L * 3600_000L : 7L * 24L * 3600_000L;
+            long base = intent.getLongExtra("when",
+                    System.currentTimeMillis());
+            long next = base + step;
+            while (next <= System.currentTimeMillis()) next += step;
+            CommandEngine.scheduleReminderStatus(context, next, text,
+                    kind == null ? "reminder" : kind, repeat);
+        }
         if ("wake".equals(kind) || "timer".equals(kind)) {
             // Internal alarm/timer (v4.9.75): Black Mask AI's own
             // siren, never the phone Clock app.

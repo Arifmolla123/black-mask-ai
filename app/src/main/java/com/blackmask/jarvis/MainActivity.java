@@ -843,12 +843,14 @@ public class MainActivity extends Activity {
                 getSharedPreferences("context", MODE_PRIVATE);
         String song = cp.getString("diag_last_song", "");
         String email = cp.getString("diag_last_email", "");
-        if (song.isEmpty() && email.isEmpty()) {
+        String reminder = cp.getString("diag_last_reminder", "");
+        if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()) {
             tv.setText(R.string.tools_diag_none);
         } else {
             tv.setText(getString(R.string.tools_diag_label,
                     song.isEmpty() ? "-" : song,
-                    email.isEmpty() ? "-" : email));
+                    email.isEmpty() ? "-" : email,
+                    reminder.isEmpty() ? "-" : reminder));
         }
     }
 

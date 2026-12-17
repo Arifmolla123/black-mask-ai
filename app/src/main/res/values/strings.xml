@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.79</string>
+    <string name="footer">Black Mask AI  •  v4.9.80</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -360,6 +360,8 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="habit_desc">Notes only the kind of work and the time (never your words); after a few days at the same time it asks by itself</string>
     <string name="guardian_toggle">Phone guardian</string>
     <string name="guardian_desc">Warns by itself when battery is 20%%/10%% or storage is almost full; quiet at night, notification only</string>
-    <string name="tools_diag_none">🎵 Song / ✉️ Email check: nothing tried yet. Say "which song is playing" or "email Jio company".</string>
-    <string name="tools_diag_label">🎵 Song check: %1$s\n✉️ Email check: %2$s</string>
+    <string name="tools_diag_none">🎵 Song / ✉️ Email / ⏰ Reminder check: nothing tried yet. Say "which song is playing", "email Jio company" or "remind me in 2 minutes".</string>
+    <string name="tools_diag_label">🎵 Song check: %1$s
+✉️ Email check: %2$s
+⏰ Reminder check: %3$s</string>
 </resources>
