@@ -98,6 +98,18 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <!-- Screen seeing fallback (v4.9.87): one-frame capture consent. -->
+        <activity
+            android:name=".ScreenVisionCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".ScreenVisionCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <receiver
             android:name=".SmsSentReceiver"
             android:exported="false" />

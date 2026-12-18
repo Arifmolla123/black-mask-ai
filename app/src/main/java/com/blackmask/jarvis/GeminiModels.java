@@ -32,9 +32,9 @@ import java.util.regex.Pattern;
  * names below are only a last resort when discovery itself
  * cannot run (no net / list endpoint refused).
  *
- * SONG ONLY (Arif's scope correction, v4.9.82): text chat, Live,
- * vision, screen reader, email and brain keep their existing
- * model paths untouched. The kind argument is only ever "song".
+ * Kinds: "song" (v4.9.82) and "vision" (v4.9.87, screen seeing).
+ * Text chat, Live, screen-text reader, email and brain keep
+ * their existing model paths untouched.
  * Blocking network calls - background threads only.
  */
 public class GeminiModels {
@@ -76,7 +76,7 @@ public class GeminiModels {
             out.add(good);
         }
         if (haveList) {
-            List<String> ranked = rank(discovered, kind.equals("song"));
+            List<String> ranked = rank(discovered, true); // non-lite flash first: lite may reject audio/image
             for (String m : ranked) {
                 if (!dead.contains(m) && !out.contains(m)) out.add(m);
                 if (out.size() >= 8) break;

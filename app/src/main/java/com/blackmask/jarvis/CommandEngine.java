@@ -214,6 +214,7 @@ public class CommandEngine {
             {"sos", "sos"},
             {"schedule sms", "schedule"},
             {"read screen", "screen", "read"},
+            {"see screen", "screen", "see", "look", "photo", "picture"},
             {"read screen verbatim", "verbatim", "everything"},
             {"what is on the screen", "screen", "what"},
             {"draft reply", "reply", "answer"},
@@ -357,6 +358,12 @@ public class CommandEngine {
             {"read the screen", "read screen"},
             {"read this screen", "read screen"},
             {"read screen text", "read screen"},
+            // Screen seeing (v4.9.87): look at the picture.
+            {"স্ক্রিনে কী আছে দেখো", "see screen"},
+            {"স্ক্রিনটা দেখো", "see screen"},
+            {"ছবিটা দেখো", "see screen"},
+            {"screen dekho", "see screen"},
+            {"look at the screen", "see screen"},
             {"wi fi", "wifi"},
             {"whats app", "whatsapp"},
             {"what's app", "whatsapp"},
@@ -963,6 +970,7 @@ public class CommandEngine {
                 || DangerAlarm.isPlaying() || isRinging()
                 || ReminderAlert.isSpeaking())) {
             screenReadGeneration++;
+            ScreenVision.cancel();
             SongRecognizer.cancel();
             DangerAlarm.stop();
             ReminderAlert.stop();
@@ -987,6 +995,14 @@ public class CommandEngine {
         // a drafted reply into the chat box - never sends it.
         if (isReplyDraftAsk(text, rawLow, t)) {
             draftReplyFromScreen(ctx, lang, reply, text, detectStyle(text, lang));
+            return true;
+        }
+        // Screen seeing (v4.9.87): "স্ক্রিনে কী আছে দেখো / ছবিটা
+        // দেখো" LOOKS at the picture/video on screen (Gemini
+        // vision), alongside the text reader. Before screen Q&A
+        // so "স্ক্রিনে কী আছে দেখো" is not answered from text only.
+        if (ScreenVision.isSeeAsk(text, rawLow, t)) {
+            ScreenVision.start(ctx, lang, detectStyle(text, lang), reply, text);
             return true;
         }
         // Screen Q&A (v4.9.67): "স্ক্রিনে কে কী বলেছে?" answered from
@@ -3606,7 +3622,7 @@ public class CommandEngine {
                 + "The text may have speech-recognition errors; correct them from context. "
                 + "Use these exact wordings: open <app>; play <song> on youtube; search <words>; youtube search <words>; turn location on/off; turn hotspot on/off; turn dark mode on/off; turn battery saver on/off; turn data saver on/off; pause music; next song; previous song; missed calls; screen record; stop recording; <first thing> then <second thing>; call <name>; call <10-digit number, digits exactly as spoken>; whatsapp <name> <message>; sms <name> <message>; "
                 + "weather; weather in <city>; time; time in <city>; date; news; cricket score; meaning of <word>; translate <text> to <language>; calculate <expression>; "
-                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; for a reminder or alarm in Bengali/Hindi/Roman (মনে করিয়ে দিও / অ্যালার্ম দাও / এলার্ম দাও / জাগিয়ে দিও / याद दिला देना) reply with the user's exact words as the cmd; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day); who messaged today (only when asking who messaged today / today's message summary); my taught commands (only when asking which taught commands exist); my habits (only when asking what habits were learned); phone problem <the user's exact words> (only when describing a problem with the phone itself - net, battery, storage, sound, app not opening, OR asking to go to a settings page/option, e.g. About phone-এ যাও / ব্যাটারি সেটিং-এ যাও / storage option kholo - the app taps through settings itself). If the user TEACHES a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), or says a phrase that might be a taught trigger, reply with the user's exact words as the cmd. "
+                + "set alarm <time>; set timer <minutes>; remind me <thing> at <time>; for a reminder or alarm in Bengali/Hindi/Roman (মনে করিয়ে দিও / অ্যালার্ম দাও / এলার্ম দাও / জাগিয়ে দিও / याद दिला देना) reply with the user's exact words as the cmd; turn flashlight on/off; turn wifi on/off; sos; remember <thing> (anything the user asks to remember, e.g. remember 2447 or remember my bike number is WB12AB3456); what do you remember; forget <thing>; read screen; read screen verbatim (only when the user explicitly asks to read everything exactly / হুবহু / सब); read screen last (only the last/latest message); read screen today (only today's messages); screen question <the question> (only when asking about what is on the screen); see screen <the question> (only when asking to LOOK at the picture/video/photo on the screen, e.g. স্ক্রিনে কী আছে দেখো / ছবিটা দেখো / screen dekho); draft reply (only when asking to write a reply to the open chat); remember from screen (only when asking to remember something from the screen with nothing else said); identify song (only when asking which song is playing / to recognize the song); danger alarm (only when asking to sound the danger alarm / siren); email company <company> <problem> (only when asking to email a company about a problem - keep the company and problem in the user's words); plan <the user's exact words> (only for a scheduled multi-step plan at a future time, e.g. tomorrow 6am wake me and tell weather); what did i say yesterday (only when asking about an earlier conversation - keep any topic word after it); plan my day (only when asking to arrange today's day); who messaged today (only when asking who messaged today / today's message summary); my taught commands (only when asking which taught commands exist); my habits (only when asking what habits were learned); phone problem <the user's exact words> (only when describing a problem with the phone itself - net, battery, storage, sound, app not opening, OR asking to go to a settings page/option, e.g. About phone-এ যাও / ব্যাটারি সেটিং-এ যাও / storage option kholo - the app taps through settings itself). If the user TEACHES a command (আমি 'বাড়ি যাচ্ছি' বললে মাকে মেসেজ পাঠাবে / when I say I'm home, message Maa), or says a phrase that might be a taught trigger, reply with the user's exact words as the cmd. "
                 + "Plain questions and chats get empty cmd. "
                 + "User said (Bengali, Hindi or English, maybe mixed): \"" + heard + "\"";
     }
@@ -3741,7 +3757,7 @@ public class CommandEngine {
                 "sms ", "weather", "time", "date", "news", "cricket",
                 "meaning of", "translate ", "calculate ", "set alarm",
                 "set timer", "remind me", "sos", "remember", "what do you remember",
-                "forget ", "read screen", "screen question", "draft reply",
+                "forget ", "read screen", "screen question", "see screen", "draft reply",
                 "identify song", "danger alarm", "email company", "plan",
                 "what did i say", "who messaged today", "my taught commands",
                 "my habits", "phone problem", "scroll", "lock", "silent",
@@ -4572,10 +4588,18 @@ public class CommandEngine {
                 List<String> items = collectWithScroll(appCtx, lang, gen, budget, 8);
                 if (gen != screenReadGeneration) return;
                 if (items.isEmpty()) {
+                    // No text at all: a photo/video screen. Look at
+                    // it (v4.9.87) instead of saying "no text".
+                    if (!verbatim && ScreenVision.tryAutoVision(
+                            appCtx, lang, style, items, gen)) return;
                     screenReadingActive = false;
                     deliverAnswer(appCtx, emptyScreenText(style));
                     return;
                 }
+                // Mostly picture, little text: vision explains
+                // better than reading labels (v4.9.87).
+                if (!verbatim && ScreenVision.tryAutoVision(
+                        appCtx, lang, style, items, gen)) return;
                 continueRead(appCtx, lang, reply, verbatim, style, scope, items, gen, true);
             }).start();
             return;

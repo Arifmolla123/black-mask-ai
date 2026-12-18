@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.86</string>
+    <string name="footer">Black Mask AI  •  v4.9.87</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -356,6 +356,7 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_ex_36">Phone guardian — speaks up by itself when battery or storage runs low (switch off in Settings)</string>
     <string name="tools_ex_37">“I feel sad” — understands your mood and talks gently</string>
     <string name="tools_ex_38">“my phone has a problem, net is not working” — opens the exact settings page and guides you by voice</string>
+    <string name="tools_ex_39">“look at the screen” — looks at the photo/video on the screen and tells you (needs net + free Gemini key)</string>
     <string name="habit_toggle">Habit learning</string>
     <string name="habit_desc">Notes only the kind of work and the time (never your words); after a few days at the same time it asks by itself</string>
     <string name="guardian_toggle">Phone guardian</string>

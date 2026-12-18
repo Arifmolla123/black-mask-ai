@@ -432,6 +432,157 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     /** Is the service actually running (not just switched on)? */
     public static boolean isRunning() { return instance != null; }
 
+    // ---------- screen seeing / vision (v4.9.87) ----------
+
+    /** Package of the app currently on screen, "" if unknown. */
+    public static String currentPackage() {
+        if (instance == null) return "";
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null || root.getPackageName() == null) return "";
+            return root.getPackageName().toString();
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    /** True when a visible password field is on screen - vision
+     * must refuse such screens (privacy guard, v4.9.87). */
+    public static boolean hasPasswordField() {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            return root != null && nodeHasPassword(root, new int[]{800}, 0);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private static boolean nodeHasPassword(AccessibilityNodeInfo node,
+                                           int[] budget, int depth) {
+        if (node == null || budget[0]-- <= 0 || depth > 40) return false;
+        try {
+            if (node.isVisibleToUser() && node.isPassword()) return true;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    boolean hit = nodeHasPassword(child, budget, depth + 1);
+                    try { child.recycle(); } catch (Exception ignored) {}
+                    if (hit) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    /** True when a big image/video area covers much of the screen
+     * (photo, video, poster) - smart read then uses vision. */
+    public static boolean hasLargeImage() {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return false;
+            Rect screen = new Rect();
+            root.getBoundsInScreen(screen);
+            long screenArea = (long) screen.width() * screen.height();
+            if (screenArea <= 0) return false;
+            return nodeHasLargeImage(root, screenArea, new int[]{800}, 0);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private static boolean nodeHasLargeImage(AccessibilityNodeInfo node,
+                                             long screenArea, int[] budget,
+                                             int depth) {
+        if (node == null || budget[0]-- <= 0 || depth > 40) return false;
+        try {
+            if (node.isVisibleToUser()) {
+                CharSequence cls = node.getClassName();
+                String c = cls == null ? "" : cls.toString();
+                if (c.contains("ImageView") || c.contains("VideoView")
+                        || c.contains("SurfaceView") || c.contains("TextureView")) {
+                    Rect r = new Rect();
+                    node.getBoundsInScreen(r);
+                    long area = (long) r.width() * r.height();
+                    if (area > screenArea / 4) return true;
+                }
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    boolean hit = nodeHasLargeImage(child, screenArea,
+                            budget, depth + 1);
+                    try { child.recycle(); } catch (Exception ignored) {}
+                    if (hit) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    /**
+     * Capture the current screen as a Bitmap via the accessibility
+     * screenshot API (Android 11+, needs canTakeScreenshot in the
+     * service config). No consent dialog each time. Callback gets
+     * null on any failure (old Android, config not yet reloaded,
+     * secure screen) - caller falls back to MediaProjection.
+     * The bitmap is only ever held in memory, never saved.
+     */
+    public static void captureScreenshot(
+            java.util.function.Consumer<android.graphics.Bitmap> cb) {
+        if (instance == null
+                || android.os.Build.VERSION.SDK_INT < 30) {
+            cb.accept(null);
+            return;
+        }
+        try {
+            instance.takeScreenshot(android.view.Display.DEFAULT_DISPLAY,
+                    java.util.concurrent.Executors.newSingleThreadExecutor(),
+                    new TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(ScreenshotResult result) {
+                            android.graphics.Bitmap out = null;
+                            android.hardware.HardwareBuffer buffer = null;
+                            try {
+                                buffer = result.getHardwareBuffer();
+                                android.graphics.Bitmap hw =
+                                        android.graphics.Bitmap.wrapHardwareBuffer(
+                                                buffer, result.getColorSpace());
+                                if (hw != null) {
+                                    out = hw.copy(
+                                            android.graphics.Bitmap.Config.ARGB_8888,
+                                            false);
+                                    hw.recycle();
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                if (buffer != null) {
+                                    try { buffer.close(); } catch (Exception ignored) {}
+                                }
+                            }
+                            cb.accept(out);
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            cb.accept(null);
+                        }
+                    });
+        } catch (Exception e) {
+            cb.accept(null);
+        }
+    }
+
     /**
      * Collect the visible text of the current screen, top to bottom,
      * for "স্ক্রিনটা পড়ো" (read screen). Returns null when the
