@@ -344,6 +344,13 @@ public class SongRecognizer {
                             "Settings में डाली Gemini key काम नहीं कर रही (Google नहीं ले रहा)। GET FREE KEY से नई फ्री key बनाकर डालो। अभी गाने की एक लाइन बोलो, शब्दों से पहचानने की कोशिश करता हूँ।",
                             "Settings e bosano Gemini key ta kaj korche na (Google niche na). GET FREE KEY theke notun free key baniye bosao. Ekhon gantar ek line bolo, kotha shune chenar chesta korchi.",
                             "Settings mein dali Gemini key kaam nahi kar rahi (Google nahi le raha). GET FREE KEY se nayi free key banakar dalo. Abhi gaane ki ek line bolo, shabdon se pehchanne ki koshish karta hoon."));
+                } else if (err.startsWith("model")) {
+                    deliver(appCtx, loc(style,
+                            "The song-recognition model is not available on your key right now. I searched for a new one but none worked. Try again after some time.",
+                            "গান চেনার মডেলটা এখন তোমার key-তে পাওয়া যাচ্ছে না। নতুন মডেল খুঁজেও কাজ হলো না। কিছুক্ষণ পরে আবার চেষ্টা করো।",
+                            "गाना पहचानने वाला मॉडल अभी तुम्हारी key पर नहीं मिल रहा। नया मॉडल खोजकर भी काम नहीं हुआ। कुछ देर बाद फिर कोशिश करो।",
+                            "Gan chenar modelta ekhon tomar key te pawa jacche na. Notun model khujeo kaj holo na. Kichukkhon pore abar chesta koro.",
+                            "Gaana pehchanne wala model abhi tumhari key par nahi mil raha. Naya model khojkar bhi kaam nahi hua. Kuch der baad phir koshish karo."));
                 } else if (err.startsWith("quota")) {
                     deliver(appCtx, loc(style,
                             "The free AI limit is finished for now. Try again after some time.",
@@ -353,11 +360,11 @@ public class SongRecognizer {
                             "Free AI ki seema abhi khatm hai. Kuch der baad phir koshish karo."));
                 } else {
                     deliver(appCtx, loc(style,
-                            "I could not reach the AI (" + err + "), so I could not identify the song. Check the net and try again.",
-                            "AI-এর সাথে যোগাযোগ হলো না (" + err + "), তাই গানটা চিনতে পারলাম না। নেট দেখে আবার চেষ্টা করো।",
-                            "AI से संपर्क नहीं हुआ (" + err + "), इसलिए गाना पहचान नहीं पाया। नेट देखकर फिर कोशिश करो।",
-                            "AI er sathe jogajog holo na (" + err + "), tai ganta chinte parlam na. Net dekhe abar chesta koro.",
-                            "AI se sampark nahi hua (" + err + "), isliye gaana pehchan nahi paya. Net dekhkar phir koshish karo."));
+                            "I could not reach the AI, so I could not identify the song. Check the net and try again.",
+                            "AI-এর সাথে যোগাযোগ হলো না, তাই গানটা চিনতে পারলাম না। নেট দেখে আবার চেষ্টা করো।",
+                            "AI से संपर्क नहीं हुआ, इसलिए गाना पहचान नहीं पाया। नेट देखकर फिर कोशिश करो।",
+                            "AI er sathe jogajog holo na, tai ganta chinte parlam na. Net dekhe abar chesta koro.",
+                            "AI se sampark nahi hua, isliye gaana pehchan nahi paya. Net dekhkar phir koshish karo."));
                 }
                 return;
             }
@@ -507,7 +514,8 @@ public class SongRecognizer {
     private static boolean isUnsure(String[] res) {
         if (res == null) return true;
         String answer = res[0], err = res[1] == null ? "" : res[1];
-        if (err.startsWith("key") || err.startsWith("quota")) return false;
+        if (err.startsWith("key") || err.startsWith("quota")
+                || err.startsWith("model")) return false;
         if (answer == null || answer.trim().isEmpty()) return true;
         String a = answer.toLowerCase(Locale.ENGLISH);
         return a.contains("could not identify") || a.contains("cannot identify")
@@ -688,7 +696,12 @@ public class SongRecognizer {
         out.write((v >> 8) & 0xFF);
     }
 
-    /** Send the clip to Gemini generateContent as inline_data. */
+    /** Send the clip to Gemini generateContent as inline_data.
+     * v4.9.82: models come from GeminiModels discovery for THIS
+     * key - hardcoded gemini-2.5-flash* 404s for new users, which
+     * is exactly what Arif's Song check line showed. A 404 drops
+     * that model, tells him plainly the model changed, rediscovers
+     * once and retries; raw HTTP JSON is never shown or spoken. */
     private static String[] askGeminiAudio(Context ctx, byte[] wav, int style) {
         String key = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
                 .getString("gemini_key", "");
@@ -708,95 +721,130 @@ public class SongRecognizer {
                 + "If the clip has no music, say so. Reply ONLY in "
                 + CommandEngine.stylePromptName(style) + ", no markdown.";
         String lastErr = "net";
-        // Audio-capable models first (v4.9.76): the 3.x lite text
-        // models may reject audio input; 2.5 flash accepts it.
-        for (String model : new String[]{"gemini-2.5-flash", "gemini-2.5-flash-lite",
-                "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}) {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
-                        + model + ":generateContent");
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setRequestProperty("Content-Type", "application/json");
-                // Header auth (v4.9.76): new AQ.-format AI Studio
-                // keys are rejected as ?key= on some endpoints.
-                conn.setRequestProperty("x-goog-api-key", key.trim());
-                conn.setConnectTimeout(30000);
-                conn.setReadTimeout(60000);
-                conn.setDoOutput(true);
-                JSONObject body = new JSONObject();
-                JSONArray contents = new JSONArray();
-                JSONObject content = new JSONObject();
-                JSONArray parts = new JSONArray();
-                parts.put(new JSONObject().put("text", prompt));
-                JSONObject inline = new JSONObject();
-                inline.put("mimeType", "audio/wav");
-                inline.put("data", b64);
-                parts.put(new JSONObject().put("inlineData", inline));
-                content.put("parts", parts);
-                contents.put(content);
-                body.put("contents", contents);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(body.toString().getBytes("UTF-8"));
-                }
-                int code = conn.getResponseCode();
-                if (code != 200) {
-                    String em = "";
-                    try {
-                        java.io.InputStream es = conn.getErrorStream();
-                        if (es != null) {
-                            BufferedReader er = new BufferedReader(
-                                    new InputStreamReader(es, "UTF-8"));
-                            StringBuilder eb = new StringBuilder();
-                            String el;
-                            while ((el = er.readLine()) != null) eb.append(el);
-                            er.close();
-                            em = eb.toString();
-                        }
-                    } catch (Exception ignored) {}
-                    String snippet = em.replaceAll("AQ\\.[A-Za-z0-9_.-]+", "[key]")
-                            .replaceAll("AIza[A-Za-z0-9_.-]+", "[key]");
-                    if (snippet.length() > 160) snippet = snippet.substring(0, 160);
-                    diag(ctx, "model " + model + " HTTP " + code + " " + snippet);
-                    if (code == 400 || code == 401 || code == 403) {
-                        // 400 may be this model rejecting audio, not
-                        // the key: try the next model before blaming
-                        // the key. Only an explicit API-key error or
-                        // 401/403 stops the loop.
-                        lastErr = "key rejected HTTP " + code;
-                        if (em.contains("API_KEY") || em.contains("api key")
-                                || em.contains("API key") || code != 400) break;
-                        lastErr = "audio rejected HTTP 400";
-                    } else if (code == 429) {
-                        lastErr = "quota HTTP 429";
-                    } else if (code == 404) {
-                        lastErr = "model missing HTTP 404";
-                    } else {
-                        lastErr = "HTTP " + code;
+        boolean spokeModelChange = false;
+        java.util.Set<String> tried = new java.util.HashSet<>();
+        for (int round = 0; round < 2; round++) {
+            java.util.List<String> models = round == 0
+                    ? GeminiModels.candidates(ctx, key, "song")
+                    : GeminiModels.rediscover(ctx, key, "song");
+            int attempts = 0;
+            for (String model : models) {
+                if (tried.contains(model) || attempts >= 6) continue;
+                tried.add(model);
+                attempts++;
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                            + model + ":generateContent");
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    // Header auth (v4.9.76): new AQ.-format AI Studio
+                    // keys are rejected as ?key= on some endpoints.
+                    conn.setRequestProperty("x-goog-api-key", key.trim());
+                    conn.setConnectTimeout(30000);
+                    conn.setReadTimeout(60000);
+                    conn.setDoOutput(true);
+                    JSONObject body = new JSONObject();
+                    JSONArray contents = new JSONArray();
+                    JSONObject content = new JSONObject();
+                    JSONArray parts = new JSONArray();
+                    parts.put(new JSONObject().put("text", prompt));
+                    JSONObject inline = new JSONObject();
+                    inline.put("mimeType", "audio/wav");
+                    inline.put("data", b64);
+                    parts.put(new JSONObject().put("inlineData", inline));
+                    content.put("parts", parts);
+                    contents.put(content);
+                    body.put("contents", contents);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(body.toString().getBytes("UTF-8"));
                     }
-                    continue;
+                    int code = conn.getResponseCode();
+                    if (code != 200) {
+                        String em = "";
+                        try {
+                            java.io.InputStream es = conn.getErrorStream();
+                            if (es != null) {
+                                BufferedReader er = new BufferedReader(
+                                        new InputStreamReader(es, "UTF-8"));
+                                StringBuilder eb = new StringBuilder();
+                                String el;
+                                while ((el = er.readLine()) != null) eb.append(el);
+                                er.close();
+                                em = eb.toString();
+                            }
+                        } catch (Exception ignored) {}
+                        if (code == 404) {
+                            // Model not available to this key (the
+                            // v4.9.82 bug): drop it, say so plainly
+                            // once, and move to the next candidate;
+                            // the outer round rediscovers fresh.
+                            GeminiModels.markDead(ctx, "song", model);
+                            diag(ctx, "model " + model + " not available"
+                                    + " for this key, finding a new one");
+                            lastErr = "model unavailable";
+                            if (!spokeModelChange) {
+                                spokeModelChange = true;
+                                deliver(ctx, loc(style,
+                                        "The song model has changed, I am finding a new one, wait a moment.",
+                                        "গান চেনার মডেলটা বদলে গেছে, নতুনটা খুঁজছি, একটু দাঁড়াও।",
+                                        "गाना पहचानने वाला मॉडल बदल गया है, नया खोज रहा हूँ, थोड़ा रुको।",
+                                        "Gan chenar modelta bodle geche, notunta khujchi, ektu darao.",
+                                        "Gaana pehchanne wala model badal gaya hai, naya khoj raha hoon, thoda ruko."));
+                            }
+                        } else if (code == 400 || code == 401 || code == 403) {
+                            // 400 may be this model rejecting audio,
+                            // not the key: drop it for song and try
+                            // the next. Only an explicit API-key
+                            // error or 401/403 stops the loop.
+                            if (em.contains("API_KEY") || em.contains("api key")
+                                    || em.contains("API key") || code != 400) {
+                                diag(ctx, "key rejected by Google");
+                                return new String[]{null, "key rejected"};
+                            }
+                            GeminiModels.markDead(ctx, "song", model);
+                            diag(ctx, "model " + model + " cannot take"
+                                    + " audio, trying another");
+                            lastErr = "model unavailable";
+                        } else if (code == 429) {
+                            diag(ctx, "model " + model + " free limit"
+                                    + " finished, trying another");
+                            lastErr = "quota";
+                        } else {
+                            diag(ctx, "model " + model + " did not answer"
+                                    + " (HTTP " + code + "), trying another");
+                            lastErr = "net";
+                        }
+                        continue;
+                    }
+                    BufferedReader br = new BufferedReader(
+                            new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    JSONObject res = new JSONObject(sb.toString());
+                    String out = res.getJSONArray("candidates").getJSONObject(0)
+                            .getJSONObject("content").getJSONArray("parts")
+                            .getJSONObject(0).getString("text").trim();
+                    if (!out.isEmpty()) {
+                        lastModel = model;
+                        GeminiModels.markGood(ctx, "song", model);
+                        diag(ctx, "identified with model " + model);
+                        return new String[]{out, ""};
+                    }
+                    lastErr = "net";
+                } catch (Exception e) {
+                    lastErr = "net";
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
-                BufferedReader br = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
-                br.close();
-                JSONObject res = new JSONObject(sb.toString());
-                String out = res.getJSONArray("candidates").getJSONObject(0)
-                        .getJSONObject("content").getJSONArray("parts")
-                        .getJSONObject(0).getString("text").trim();
-                if (!out.isEmpty()) {
-                    lastModel = model;
-                    diag(ctx, "model " + model + " answered");
-                    return new String[]{out, ""};
-                }
-            } catch (Exception e) {
-                lastErr = "net: " + e.getClass().getSimpleName();
-            } finally {
-                if (conn != null) conn.disconnect();
             }
+            // Round 0 exhausted: if the failure was a dead model,
+            // rediscover once and retry with whatever is new.
+            if (!lastErr.startsWith("model")) break;
+            diag(ctx, "searching Google for a working song model");
         }
         return new String[]{null, lastErr};
     }
