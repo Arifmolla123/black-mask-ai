@@ -50,15 +50,6 @@ public final class NetworkAutoOn {
             long now = System.currentTimeMillis();
             // One job at a time; repeated wrong PINs must not restart it.
             if (now < p.getLong("net_job_until", 0)) return;
-            // v4.9.92 (Arif): Wi-Fi connected / data already giving
-            // real internet - do NOT touch any radio. Location is
-            // still ensured for the location alert.
-            if (ThiefPhoto.isOnlineValidated(app)) {
-                diag(app, "net already on, nothing tapped ("
-                        + reason + ")");
-                ensureLocationOnly(app, reason);
-                return;
-            }
             if (!needsWork(app)) {
                 diag(app, "already on ✓ data/wifi/location (" + reason + ")");
                 return;
@@ -73,26 +64,6 @@ public final class NetworkAutoOn {
                 try {
                     BlackMaskAccessibilityService.setPendingAction(app,
                             BlackMaskAccessibilityService.ACTION_NETWORK_ON);
-                } catch (Exception ignored) {}
-            }, 1200);
-        } catch (Exception ignored) {}
-    }
-
-    /** Validated internet already present: radios untouched,
-     * only Location is ensured (auto-tap) for location alerts. */
-    private static void ensureLocationOnly(final Context app, String reason) {
-        try {
-            if ("sms_ring".equals(reason) || "sms_alarm".equals(reason)) return;
-            if (CommandEngine.isLocationOn(app)) return;
-            if (!BlackMaskAccessibilityService.isEnabled(app)) {
-                diag(app, "location off, auto-tap off - cannot turn it on");
-                return;
-            }
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    BlackMaskAccessibilityService.setPendingAction(app,
-                            BlackMaskAccessibilityService.ACTION_LOCATION_ON);
-                    BlackMaskAccessibilityService.launchLocationSettings(app);
                 } catch (Exception ignored) {}
             }, 1200);
         } catch (Exception ignored) {}

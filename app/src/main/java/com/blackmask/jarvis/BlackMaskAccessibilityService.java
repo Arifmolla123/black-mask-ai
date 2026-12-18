@@ -1962,27 +1962,6 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             netWallStart = System.currentTimeMillis();
             for (int r = 0; r < 4; r++)
                 netBefore[r] = stateWord(radioState(r));
-            // v4.9.92: real internet already flowing (Wi-Fi
-            // connected / data on) - touch NO radio. Location
-            // only, via the proven location job.
-            if (ThiefPhoto.isOnlineValidated(this)) {
-                netDone = true;
-                getSharedPreferences("jarvis", MODE_PRIVATE).edit()
-                        .remove("net_job_until").apply();
-                NetworkAutoOn.diag(this,
-                        "net already on, nothing tapped (validated internet)");
-                if (netNeeds(3)) {
-                    setPendingAction(this, ACTION_LOCATION_ON);
-                    launchLocationSettings(this);
-                } else {
-                    clearPending();
-                }
-                handler.postDelayed(() -> {
-                    ThiefPhoto.checkNetReminder(this);
-                    AlertSender.trySendQueued(this);
-                }, 1500);
-                return;
-            }
             NetworkAutoOn.diag(this, "start: aeroplane " + netBefore[0]
                     + ", data " + netBefore[1] + ", wifi " + netBefore[2]
                     + ", location " + netBefore[3]);
