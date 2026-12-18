@@ -950,7 +950,7 @@ public class JarvisService extends Service {
                     if (cmd == null) return null;
                     CommandEngine.liveToolCallInProgress = true;
                     try {
-                        if (CommandEngine.handle(JarvisService.this, cmd, quiet)) {
+                        if (CommandEngine.handle(JarvisService.this, "\u0001VOICE:" + cmd, quiet)) {
                             return out.isEmpty() ? "done" : out.get(0);
                         }
                     } finally {
@@ -1195,6 +1195,26 @@ public class JarvisService extends Service {
 
     // ---------- handling what was heard ----------
 
+    /** How reminder-like a recognizer guess is (v4.9.83). */
+    private static int reminderScore(String guess) {
+        if (guess == null) return 0;
+        try {
+            ReminderParser.Result r = ReminderParser.parse(guess,
+                    System.currentTimeMillis());
+            if (!r.attempt || r.listAsk || r.cancelAsk || r.editAsk) {
+                return 0;
+            }
+            int score = 1;
+            if (r.when > 0) score += 4;
+            if (r.event != null && !r.event.isEmpty()) {
+                score += 2 + Math.min(3, r.event.length() / 8);
+            }
+            return score;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private void handleHeard(ArrayList<String> candidates) {
         // The first guess is what he most likely said; the rest are
         // Google's other guesses for the same audio.
@@ -1208,6 +1228,15 @@ public class JarvisService extends Service {
         // The first guess that matches a local command wins and runs.
         // (v4.9.29) The wake word is stripped first, so "Hey Black
         // Mask, open YouTube" runs in the same breath.
+        // Reminder hearing fix (v4.9.83, Arif: "ভুলভাল শুনছে"): when
+        // several guesses parse as a reminder/alarm, the best one
+        // (real time + event words) goes first - before, the first
+        // guess that merely parsed won, even with a wrong time or
+        // garbled event, and was saved straight into memory. The
+        // confirmation readback then catches anything still wrong.
+        java.util.Collections.sort(candidates, (a, b) -> {
+            return Integer.compare(reminderScore(b), reminderScore(a));
+        });
         boolean woke = false;
         boolean allEmpty = true;
         for (String guess : candidates) {
@@ -1220,7 +1249,7 @@ public class JarvisService extends Service {
             CommandEngine.Reply trial = reply -> {
                 if (!"__CLEAR__".equals(reply)) recorded.add(reply);
             };
-            if (CommandEngine.handle(this, stripped, trial)) {
+            if (CommandEngine.handle(this, "\u0001VOICE:" + stripped, trial)) {
                 for (String r : recorded) {
                     sendLog("BLACK MASK", r);
                     speakReply(r);
@@ -1261,7 +1290,7 @@ public class JarvisService extends Service {
                         sendLog("BLACK MASK", reply);
                         speakReply(reply);
                     };
-                    if (CommandEngine.handle(this, cmd, cb)) {
+                    if (CommandEngine.handle(this, "\u0001VOICE:" + cmd, cb)) {
                         updateNotification(getString(R.string.notif_ready));
                         return;
                     }
@@ -1297,7 +1326,7 @@ public class JarvisService extends Service {
             // Brain (v4.9.16): no command words needed - the AI turns
             // what was heard into one command the app can run.
             String cmd = CommandEngine.parseIntentCommand(this, clean);
-            if (cmd != null && CommandEngine.handle(this, cmd, replyCb)) {
+            if (cmd != null && CommandEngine.handle(this, "\u0001VOICE:" + cmd, replyCb)) {
                 updateNotification(getString(R.string.notif_ready));
                 return;
             }

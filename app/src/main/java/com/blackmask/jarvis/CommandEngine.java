@@ -828,8 +828,27 @@ public class CommandEngine {
         return null;
     }
 
-    /** Returns true if the text was a local command (handled here). */
+    /** True when the current utterance was SPOKEN (recognizer or
+     *  Live relay), false when typed / canonical. Spoken reminders
+     *  get a confirmation readback before saving (v4.9.83, Arif:
+     *  "মনে করানোটা ভুলভাল শুনছে এবং ভুল দিচ্ছে মেমোরিতে") - typed
+     *  text is exact, so it saves straight away. */
+    static boolean voiceInput = false;
+
     public static boolean handle(Context ctx, String text, Reply reply) {
+        boolean voice = text != null && text.startsWith("\u0001VOICE:");
+        if (voice) text = text.substring(7);
+        boolean prev = voiceInput;
+        voiceInput = voice;
+        try {
+            return handleInner(ctx, text, reply);
+        } finally {
+            voiceInput = prev;
+        }
+    }
+
+    /** Returns true if the text was a local command (handled here). */
+    private static boolean handleInner(Context ctx, String text, Reply reply) {
         // Reply language = what the user chose in Settings (voice_lang).
         // Input script = what they actually typed (for names and messages).
         int lang = getPreferredLang(ctx);
@@ -6312,6 +6331,373 @@ public class CommandEngine {
                 .format(new Date(when));
     }
 
+
+    // ---------- reminder confirmation readback (v4.9.83) ----------
+    // Arif: "মনে করানোটা ভুলভাল শুনছে এবং ভুল দিচ্ছে, মেমোরিতে সেট
+    // করে" - a misheard time/event was saved straight into memory.
+    // Now a SPOKEN reminder/alarm/date-event is read back first
+    // ("আমি শুনলাম: ... ঠিক আছে?"); হ্যাঁ saves, না asks again once,
+    // a correction utterance replaces the wrong part, and no answer
+    // in 15s saves as heard with the diagnostic noting unconfirmed.
+
+    private static SharedPreferences ctxPrefs(Context ctx) {
+        return ctx.getSharedPreferences("context", Context.MODE_PRIVATE);
+    }
+
+    private static void clearPendingReminder(Context ctx) {
+        ctxPrefs(ctx).edit().remove("pr_when").remove("pr_event_when")
+                .remove("pr_event").remove("pr_kind").remove("pr_repeat")
+                .remove("pr_advance").remove("pr_style").remove("pr_ts")
+                .remove("pr_stage").remove("pr_alarm").apply();
+    }
+
+    private static String cleanEventText(String e) {
+        if (e == null) return "";
+        String out = " " + e.trim() + " ";
+        for (String w : new String[]{"মনে করিয়ে দিও", "মনে করিয়ে",
+                "মনে রাখো", "মনে রেখো", "আচ্ছা", "একটু", "প্লিজ",
+                "please", "তো", "আমাকে", "আমায়"}) {
+            out = out.replace(" " + w + " ", " ");
+        }
+        out = out.replaceAll(" +", " ").trim();
+        // Collapse a doubled word from recognizer stutter.
+        out = out.replaceAll("(\\S+) \\1( |$)", "$1$2").trim();
+        return out;
+    }
+
+    private static String readbackLine(int style, long eventWhen,
+            String event, boolean alarm, String repeat, int advanceMin,
+            boolean rolled) {
+        String whenStr = fmtWhen(eventWhen);
+        String rep = "daily".equals(repeat) ? ", প্রতিদিন"
+                : "weekly".equals(repeat) ? ", প্রতি সপ্তাহে" : "";
+        String repHi = "daily".equals(repeat) ? ", हर दिन"
+                : "weekly".equals(repeat) ? ", हर हफ्ते" : "";
+        String repEn = "daily".equals(repeat) ? ", every day"
+                : "weekly".equals(repeat) ? ", every week" : "";
+        String adv = advanceMin > 0 ? " (" + advanceMin
+                + " মিনিট আগে জানাবো)" : "";
+        String roll = rolled ? " আজকের সময়টা পেরিয়ে গেছে, তাই কাল।" : "";
+        return locStyle(style,
+                "I heard: " + whenStr + repEn + " - " + event
+                        + ". Is that right? Say yes, or say it again.",
+                "আমি শুনলাম: " + whenStr + rep + " — " + event + adv
+                        + "।" + roll + " ঠিক আছে? হ্যাঁ বলো, ভুল হলে আবার বলো।",
+                "मैंने सुना: " + whenStr + repHi + " — " + event
+                        + "। ठीक है? हाँ बोलो, गलत हो तो फिर बोलो।",
+                "Ami shunlam: " + whenStr + " — " + event
+                        + ". Thik ache? Hya bolo, bhul hole abar bolo.",
+                "Maine suna: " + whenStr + " — " + event
+                        + ". Thik hai? Haan bolo, galat ho to phir bolo.");
+    }
+
+    /** Store the pending reminder and ask the readback question. */
+    private static void askReminderConfirm(Context ctx, long when,
+            long eventWhen, String event, boolean alarm, String repeat,
+            int advanceMin, boolean rolled, int style, Reply reply) {
+        final long ts = System.currentTimeMillis();
+        ctxPrefs(ctx).edit().putLong("pr_when", when)
+                .putLong("pr_event_when", eventWhen)
+                .putString("pr_event", event)
+                .putString("pr_kind", alarm ? "wake" : "reminder")
+                .putString("pr_repeat", repeat)
+                .putInt("pr_advance", advanceMin)
+                .putInt("pr_style", style)
+                .putLong("pr_ts", ts)
+                .putString("pr_stage", "confirm")
+                .putBoolean("pr_alarm", alarm).apply();
+        diagReminder(ctx, "heard, asking confirm: " + fmtWhen(eventWhen)
+                + " " + event);
+        reply.say(readbackLine(style, eventWhen, event, alarm, repeat,
+                advanceMin, rolled));
+        // No answer in 15s: save as heard, diagnostic says
+        // unconfirmed, so a reminder is never silently lost.
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> {
+            try { Thread.sleep(15_000L); } catch (Exception e) { return; }
+            SharedPreferences p = ctxPrefs(app);
+            if (p.getLong("pr_ts", 0) != ts) return;
+            if (!"confirm".equals(p.getString("pr_stage", ""))) return;
+            commitPendingReminder(app, true, null);
+        }).start();
+    }
+
+    /** Save the pending reminder (schedule + memory) and report. */
+    private static void commitPendingReminder(Context ctx,
+            boolean unconfirmed, Reply reply) {
+        SharedPreferences p = ctxPrefs(ctx);
+        long when = p.getLong("pr_when", 0);
+        long eventWhen = p.getLong("pr_event_when", when);
+        String event = p.getString("pr_event", "");
+        String kind = p.getString("pr_kind", "reminder");
+        String repeat = p.getString("pr_repeat", "");
+        int advanceMin = p.getInt("pr_advance", 0);
+        int style = p.getInt("pr_style", 1);
+        boolean alarm = p.getBoolean("pr_alarm", false);
+        clearPendingReminder(ctx);
+        if (when <= 0 || event.isEmpty()) return;
+        if (when <= System.currentTimeMillis()) {
+            when = System.currentTimeMillis() + 60_000L;
+            if (eventWhen < when) eventWhen = when;
+        }
+        int st = scheduleReminderStatus(ctx, when, event, kind, repeat);
+        boolean memSaved = false;
+        if (!alarm) {
+            prunePastEventMemories(ctx);
+            String key = new SimpleDateFormat("yyyy-MM-dd h:mm a",
+                    Locale.ENGLISH).format(new Date(eventWhen));
+            memSaved = saveMemory(ctx, key, event);
+        }
+        diagReminder(ctx, (alarm ? "alarm" : "reminder") + " set ✓ "
+                + fmtWhen(when) + " " + event
+                + (repeat.isEmpty() ? "" : " (" + repeat + ")")
+                + (memSaved ? " + memory ✓" : "")
+                + (unconfirmed ? " (unconfirmed - no answer)" : ""));
+        String msg;
+        if (st == 0) {
+            msg = locStyle(style,
+                    "Sorry, I could not set it.",
+                    "দুঃখিত, সেট করতে পারলাম না। আবার বলো।",
+                    "माफ़ करना, सेट नहीं हो पाया। फिर बोलो।",
+                    "Dukkhito, set korte parlam na. Abar bolo.",
+                    "Maaf karna, set nahi ho paya. Phir bolo.");
+        } else if (alarm) {
+            msg = locStyle(style,
+                    "Alarm set for " + fmtWhen(eventWhen)
+                            + ". It will ring loudly.",
+                    "ঠিক আছে, অ্যালার্ম দেওয়া হয়েছে " + fmtWhen(eventWhen)
+                            + "। জোরে বাজবে।",
+                    "ठीक है, अलार्म सेट हो गया " + fmtWhen(eventWhen)
+                            + "। ज़ोर से बजेगा।",
+                    "Thik ache, alarm deoya hoyeche " + fmtWhen(eventWhen)
+                            + ". Jore bajbe.",
+                    "Thik hai, alarm set ho gaya " + fmtWhen(eventWhen)
+                            + ". Zor se bajega.");
+        } else {
+            msg = locStyle(style,
+                    "Remembered: " + fmtWhen(eventWhen) + " - " + event
+                            + ". I will speak it loudly at that time, even if Live Talk is off.",
+                    "মনে রাখলাম: " + fmtWhen(eventWhen) + " — " + event
+                            + "। সময় হলে জোর গলায় বলে দেবো, Live Talk বন্ধ থাকলেও।",
+                    "याद रख लिया: " + fmtWhen(eventWhen) + " — " + event
+                            + "। समय पर ज़ोर से बोल दूँगा, Live Talk बंद हो तब भी।",
+                    "Mone rakhlam: " + fmtWhen(eventWhen) + " — " + event
+                            + ". Somoy hole jor golay bole debo, Live Talk bondho thakleo.",
+                    "Yaad rakh liya: " + fmtWhen(eventWhen) + " — " + event
+                            + ". Samay par zor se bol dunga, Live Talk band ho tab bhi.");
+        }
+        if (reply != null) reply.say(msg);
+        else {
+            JarvisService.logLine(ctx, "BLACK MASK", msg);
+            JarvisService.speakText(ctx, msg);
+        }
+    }
+
+    private static boolean isYesWord(String clean) {
+        return clean.equals("হ্যাঁ") || clean.equals("হ্যা")
+                || clean.equals("হাঁ") || clean.startsWith("হ্যাঁ ")
+                || clean.contains("ঠিক আছে") || clean.contains("ঠিকই")
+                || clean.equals("yes") || clean.equals("ok")
+                || clean.equals("okay") || clean.equals("haan")
+                || clean.equals("ha") || clean.equals("हाँ")
+                || clean.equals("हां") || clean.contains("ठीक है")
+                || clean.equals("thik ache") || clean.equals("hya");
+    }
+
+    private static boolean isNoWord(String clean) {
+        return clean.equals("না") || clean.startsWith("না ")
+                || clean.contains("ভুল") || clean.equals("no")
+                || clean.equals("nahi") || clean.equals("नहीं")
+                || clean.equals("गलत") || clean.equals("bhul")
+                || clean.equals("na");
+    }
+
+    private static boolean looksUnrelatedCommand(String clean) {
+        String[] w = {"আবহাওয়া", "weather", "গান", "song", "কল করো",
+                "call ", "খোলো", "open ", "টর্চ", "flashlight",
+                "জিমেইল", "gmail", "স্ক্রিন", "screen", "খবর", "news",
+                "সময় কত", "কটা বাজে", "what time"};
+        for (String x : w) if (clean.contains(x)) return true;
+        return false;
+    }
+
+    /** Answer to the readback question. True = consumed. */
+    private static boolean handlePendingReminder(Context ctx, String text,
+            int style, Reply reply) {
+        SharedPreferences p = ctxPrefs(ctx);
+        long ts = p.getLong("pr_ts", 0);
+        if (ts == 0) return false;
+        String stage = p.getString("pr_stage", "");
+        if (System.currentTimeMillis() - ts > 120_000L) {
+            // Stale: confirm stage was already auto-saved by the 15s
+            // thread (or the process died - save it now, unconfirmed).
+            if ("confirm".equals(stage)) {
+                commitPendingReminder(ctx, true, null);
+            } else {
+                clearPendingReminder(ctx);
+                diagReminder(ctx, "pending reminder expired, dropped");
+            }
+            return false;
+        }
+        String clean = ReminderParser.plain(text);
+        if (clean.isEmpty()) return false;
+        int pStyle = p.getInt("pr_style", style);
+
+        if ("event".equals(stage)) {
+            // We asked "কী মনে করাবো?" - this utterance is the event,
+            // unless it is clearly a different command.
+            if (looksUnrelatedCommand(clean) || isNoWord(clean)) {
+                clearPendingReminder(ctx);
+                diagReminder(ctx, "pending reminder cancelled (no event)");
+                return false;
+            }
+            String event = cleanEventText(ReminderParser.extractEvent(clean));
+            if (event.isEmpty()) event = cleanEventText(text.trim());
+            if (event.isEmpty()) return false;
+            p.edit().putString("pr_event", event)
+                    .putString("pr_stage", "confirm")
+                    .putLong("pr_ts", System.currentTimeMillis()).apply();
+            reply.say(readbackLine(pStyle, p.getLong("pr_event_when", 0),
+                    event, p.getBoolean("pr_alarm", false),
+                    p.getString("pr_repeat", ""), p.getInt("pr_advance", 0),
+                    false));
+            return true;
+        }
+
+        if (isYesWord(clean)) {
+            commitPendingReminder(ctx, false, reply);
+            return true;
+        }
+        if (isNoWord(clean) && clean.length() <= 12) {
+            p.edit().putString("pr_stage", "retry")
+                    .putLong("pr_ts", System.currentTimeMillis()).apply();
+            reply.say(locStyle(pStyle,
+                    "Okay, say it again slowly - time and what to remind.",
+                    "ঠিক আছে, আবার ধীরে বলো — কখন, আর কী মনে করাবো।",
+                    "ठीक है, फिर धीरे बोलो — कब, और क्या याद दिलाऊँ।",
+                    "Thik ache, abar dhire bolo — kokhon, ar ki mone korabo.",
+                    "Thik hai, phir dhire bolo — kab, aur kya yaad dilaun."));
+            return true;
+        }
+        if (looksUnrelatedCommand(clean)) {
+            // A different command: save as heard first (never lose
+            // it), then let the new command run.
+            commitPendingReminder(ctx, true, null);
+            return false;
+        }
+        // Correction utterance: a fresh reminder parse replaces the
+        // whole thing; otherwise it is the corrected event words,
+        // keeping the time already understood.
+        ReminderParser.Result r2 = ReminderParser.parse(text,
+                System.currentTimeMillis());
+        if (r2.attempt && r2.when > 0 && !r2.listAsk && !r2.cancelAsk
+                && !r2.editAsk) {
+            String ev = cleanEventText(r2.event);
+            if (ev.isEmpty()) ev = p.getString("pr_event", "");
+            askReminderConfirm(ctx, r2.when,
+                    r2.eventWhen > 0 ? r2.eventWhen : r2.when, ev,
+                    r2.alarm, r2.daily ? "daily" : r2.weekly ? "weekly" : "",
+                    r2.advanceMin, r2.rolled, style, reply);
+            return true;
+        }
+        String ev = cleanEventText(ReminderParser.extractEvent(clean));
+        if (ev.isEmpty()) ev = cleanEventText(text.trim());
+        if (!ev.isEmpty() && ev.length() <= 80) {
+            p.edit().putString("pr_event", ev)
+                    .putString("pr_stage", "confirm")
+                    .putLong("pr_ts", System.currentTimeMillis()).apply();
+            reply.say(readbackLine(pStyle, p.getLong("pr_event_when", 0),
+                    ev, p.getBoolean("pr_alarm", false),
+                    p.getString("pr_repeat", ""), p.getInt("pr_advance", 0),
+                    false));
+            return true;
+        }
+        return false;
+    }
+
+    /** "মেমোরির বিয়ে বাড়িরটা ভুল, ঠিকটা হলো মামার বাড়ি" - fix a
+     *  wrong saved entry (memory + recorded reminder) by meaning. */
+    private static boolean handleMemoryCorrection(Context ctx, String text,
+            int style, Reply reply) {
+        String clean = ReminderParser.plain(text);
+        boolean wrong = clean.contains("ভুল") || clean.contains("गलत")
+                || clean.contains("bhul") || clean.contains("galat");
+        if (!wrong) return false;
+        String[] markers = {"ঠিকটা হলো", "ঠিকটা হচ্ছে", "সঠিকটা হলো",
+                "ঠিক হবে", "হবে", "হলো", "thikta holo", "sahi hai",
+                "सही है", "correct is"};
+        String fixed = null;
+        for (String m : markers) {
+            int at = clean.indexOf(m);
+            if (at >= 0 && at + m.length() < clean.length()) {
+                fixed = clean.substring(at + m.length()).trim();
+                break;
+            }
+        }
+        if (fixed == null || fixed.length() < 2) return false;
+        fixed = cleanEventText(fixed);
+        // Target words = utterance minus correction filler.
+        String tgt = clean;
+        for (String w : new String[]{"মেমোরির", "মেমোরিতে", "মেমোরি",
+                "memory", "ভুল", "ঠিকটা হলো", "ঠিকটা হচ্ছে", "সঠিকটা হলো",
+                "ঠিক হবে", "হবে", "হলো", "আমার", "ওটা", "এটা"}) {
+            tgt = tgt.replace(w, " ");
+        }
+        tgt = tgt.replace(fixed, " ").replaceAll(" +", " ").trim()
+                .replaceAll("(িরটা|েরটা|এরটা|টার|টা|ের|এর)$", "").trim();
+        // Best dated-memory match by target words.
+        String bestKey = null, bestVal = null;
+        int bestScore = 0;
+        for (String[] kv : listMemories(ctx)) {
+            if (!kv[0].matches("\\d{4}-\\d{2}-\\d{2}.*")) continue;
+            int score = 0;
+            for (String w : tgt.split(" ")) {
+                if (w.length() >= 2 && kv[1].contains(w)) score++;
+            }
+            if (score > bestScore) {
+                bestScore = score; bestKey = kv[0]; bestVal = kv[1];
+            }
+        }
+        if (bestKey == null) {
+            reply.say(locStyle(style,
+                    "I could not find that memory to fix. Say 'my alarms' to hear the list.",
+                    "ওই মেমোরিটা খুঁজে পেলাম না। তালিকা শুনতে বলো: আমার অ্যালার্মগুলো বলো।",
+                    "वह मेमोरी नहीं मिली। सूची सुनने के लिए बोलो: मेरे अलार्म बताओ।",
+                    "Oi memory ta khuje pelam na. Talika shunte bolo: amar alarmgulo bolo.",
+                    "Woh memory nahi mili. Suchi sunne ke liye bolo: mere alarm batao."));
+            return true;
+        }
+        saveMemory(ctx, bestKey, fixed);
+        // Fix the recorded reminder too, so the spoken words match.
+        try {
+            SharedPreferences p = ctx.getSharedPreferences("plans",
+                    Context.MODE_PRIVATE);
+            org.json.JSONArray arr = new org.json.JSONArray(
+                    p.getString("reminders", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject rec = arr.optJSONObject(i);
+                if (rec != null && bestVal.equals(rec.optString("what"))) {
+                    long w = rec.optLong("when");
+                    String kind = rec.optString("kind", "reminder");
+                    String repeat = rec.optString("repeat", "");
+                    rec.put("what", fixed);
+                    if (w > System.currentTimeMillis()) {
+                        scheduleReminderStatus(ctx, w, fixed, kind, repeat);
+                    }
+                }
+            }
+            p.edit().putString("reminders", arr.toString()).commit();
+        } catch (Exception ignored) {}
+        diagReminder(ctx, "memory corrected ✓ " + bestVal + " -> " + fixed);
+        reply.say(locStyle(style,
+                "Fixed: " + bestVal + " is now " + fixed + ".",
+                "ঠিক করে দিলাম: " + bestVal + " এখন " + fixed + "।",
+                "ठीक कर दिया: " + bestVal + " अब " + fixed + "।",
+                "Thik kore dilam: " + bestVal + " ekhon " + fixed + ".",
+                "Thik kar diya: " + bestVal + " ab " + fixed + "."));
+        return true;
+    }
+
     /**
      * "২ মিনিট পর মনে করিয়ে দিও" / "কাল সকাল ১০টায় বিয়ে বাড়ি মনে
      * করিয়ে দিও" / "প্রতিদিন সকাল ৬টায় জাগিয়ে দিও" / "এলার্ম দাও" /
@@ -6323,6 +6709,12 @@ public class CommandEngine {
         if (text == null) return false;
         int style = detectStyle(text, lang);
         String clean = ReminderParser.plain(text);
+
+        // Answer to the confirmation readback (v4.9.83) - হ্যাঁ / না /
+        // correction - before anything else can swallow it.
+        if (handlePendingReminder(ctx, text, style, reply)) return true;
+        // Fix a wrong saved entry by meaning (v4.9.83).
+        if (handleMemoryCorrection(ctx, text, style, reply)) return true;
 
         // Snooze: "আরো ৫ মিনিট" while the siren rings or just after
         // a reminder fired. Stop the siren, re-arm a few minutes out.
@@ -6407,6 +6799,16 @@ public class CommandEngine {
 
         ReminderParser.Result r = ReminderParser.parse(text,
                 System.currentTimeMillis());
+        if (!r.attempt && looksLikeDateEvent(text)
+                && (clean.contains("মনে রাখ") || clean.contains("mone rakho")
+                    || clean.contains("याद रखो")
+                    || clean.contains("remember"))) {
+            // "কাল সকাল ১০টায় বিয়ে বাড়ি যেতে হবে মনে রাখো" - a dated
+            // event to remember is a reminder too; route it through
+            // the same confirmation + loud path (v4.9.83).
+            r = ReminderParser.parse(text + " মনে করিয়ে দিও",
+                    System.currentTimeMillis());
+        }
         if (!r.attempt) return false;
 
         if (r.listAsk) {
@@ -6428,15 +6830,49 @@ public class CommandEngine {
             return true;
         }
 
-        String event = r.event == null || r.event.isEmpty()
-                ? locStyle(style, r.alarm ? "Alarm" : "Reminder",
-                        r.alarm ? "অ্যালার্ম" : "মনে করানো",
-                        r.alarm ? "अलार्म" : "याद दिलाना",
-                        r.alarm ? "Alarm" : "Mone korano",
-                        r.alarm ? "Alarm" : "Yaad dilana")
-                : r.event;
+        String event = cleanEventText(r.event);
         String kind = r.alarm ? "wake" : "reminder";
         String repeat = r.daily ? "daily" : r.weekly ? "weekly" : "";
+        long eventWhen = r.eventWhen > 0 ? r.eventWhen : r.when;
+
+        // Sanity (v4.9.83): a reminder with no event words heard is
+        // never saved as a generic guess - ask what to remind.
+        if (!r.alarm && event.isEmpty()) {
+            final long ts = System.currentTimeMillis();
+            ctxPrefs(ctx).edit().putLong("pr_when", r.when)
+                    .putLong("pr_event_when", eventWhen)
+                    .putString("pr_event", "")
+                    .putString("pr_kind", kind)
+                    .putString("pr_repeat", repeat)
+                    .putInt("pr_advance", r.advanceMin)
+                    .putInt("pr_style", style)
+                    .putLong("pr_ts", ts)
+                    .putString("pr_stage", "event")
+                    .putBoolean("pr_alarm", false).apply();
+            diagReminder(ctx, "event not heard, asking: "
+                    + fmtWhen(eventWhen));
+            reply.say(locStyle(style,
+                    "What should I remind you about at " + fmtWhen(eventWhen) + "?",
+                    fmtWhen(eventWhen) + "-এ কী মনে করাবো? সেটা বলো।",
+                    fmtWhen(eventWhen) + " पर क्या याद दिलाऊँ? वह बोलो।",
+                    fmtWhen(eventWhen) + " e ki mone korabo? Seta bolo.",
+                    fmtWhen(eventWhen) + " par kya yaad dilaun? Woh bolo."));
+            return true;
+        }
+        if (event.isEmpty()) {
+            event = locStyle(style, "Alarm", "অ্যালার্ম", "अलार्म",
+                    "Alarm", "Alarm");
+        }
+
+        // Confirmation readback (v4.9.83): spoken input (recognizer /
+        // Live relay) or an ambiguous rolled time is read back and
+        // only saved on হ্যাঁ (or after 15s silence). Typed exact
+        // commands save straight away.
+        if (voiceInput || r.rolled) {
+            askReminderConfirm(ctx, r.when, eventWhen, event, r.alarm,
+                    repeat, r.advanceMin, r.rolled, style, reply);
+            return true;
+        }
         int st = scheduleReminderStatus(ctx, r.when, event, kind, repeat);
 
         // Memory entry too (Arif: "মেমোরিতে অ্যাড হচ্ছে না") - the
