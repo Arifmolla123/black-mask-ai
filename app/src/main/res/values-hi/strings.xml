@@ -367,7 +367,8 @@
 ⏰ याद दिलाना जाँच: %3$s
 📸 चोर की फोटो जाँच: %4$s
 📍 लोकेशन जाँच: %5$s
-🌐 नेटवर्क जाँच: %6$s</string>
+🌐 नेटवर्क जाँच: %6$s
+📤 अलर्ट भेजना जाँच: %7$s</string>
     <string name="memory_sec_facts">स्थायी जानकारी</string>
     <string name="memory_sec_dated">तारीख़ की बातें (आज / कल)</string>
     <string name="memory_sec_notes">नोट</string>
@@ -399,4 +400,5 @@
     <string name="thief_cam_denied">कैमरे की इजाज़त नहीं मिली - चोर की फोटो काम नहीं करेगी। फिर चालू करके इजाज़त दो।</string>
     <string name="net_auto_toggle">🌐 नेटवर्क ऑटो-ऑन</string>
     <string name="net_auto_desc">गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश, BLACKMASK LOC/RING या SOS होते ही मोबाइल डेटा, Wi-Fi और लोकेशन खुद चालू हो जाएँगे, एयरोप्लेन मोड बंद हो जाएगा - चोर फोन ऑफलाइन नहीं रख पाएगा।</string>
+    <string name="alert_route_desc">📤 चोर की फोटो और लोकेशन WhatsApp पर नीचे पहले से चुने एंटी-थेफ्ट / इमरजेंसी (SOS) नंबरों पर ही जाएँगी - नया नंबर नहीं चाहिए। नेट बंद हो तो पहले SMS जाएगा, नेट आते ही फोटो भेज देगा।</string>
 </resources>

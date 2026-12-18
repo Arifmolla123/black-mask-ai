@@ -683,6 +683,10 @@ public class JarvisService extends Service {
                         RingLocGuard.record(this, "LOC", ok
                                 ? "reply SMS sent (" + outcome + ")"
                                 : "reply SMS failed - SEND_SMS permission?");
+                        if (ThiefPhoto.isOnline(this)) {
+                            AlertSender.sendText(this,
+                                    RingLocGuard.locSms(this, loc, outcome));
+                        }
                     });
                 }
             } else if (ACTION_RING.equals(a)) {

@@ -367,7 +367,8 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
 ⏰ Reminder check: %3$s
 📸 Thief photo check: %4$s
 📍 Location check: %5$s
-🌐 Network check: %6$s</string>
+🌐 Network check: %6$s
+📤 Alert send check: %7$s</string>
     <string name="memory_sec_facts">Permanent facts</string>
     <string name="memory_sec_dated">Dated things (today / tomorrow)</string>
     <string name="memory_sec_notes">Notes</string>
@@ -399,4 +400,5 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="thief_cam_denied">Camera permission not given - thief photo cannot work. Turn it on again and allow.</string>
     <string name="net_auto_toggle">🌐 Network auto-on</string>
     <string name="net_auto_desc">Wrong PIN, power menu, force-off try, BLACKMASK LOC/RING or SOS - mobile data, Wi-Fi and Location turn back on by themselves and aeroplane mode turns off, so a thief cannot keep the phone offline.</string>
+    <string name="alert_route_desc">📤 Thief photo + location go on WhatsApp to the anti-theft / emergency (SOS) numbers you already selected below - no new number needed. If net is off, SMS goes first and the photo sends when net returns.</string>
 </resources>

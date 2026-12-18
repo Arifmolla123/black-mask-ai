@@ -367,7 +367,8 @@
 ⏰ মনে করানো পরীক্ষা: %3$s
 📸 চোরের ছবি পরীক্ষা: %4$s
 📍 লোকেশন পরীক্ষা: %5$s
-🌐 নেটওয়ার্ক পরীক্ষা: %6$s</string>
+🌐 নেটওয়ার্ক পরীক্ষা: %6$s
+📤 সতর্ক পাঠানো পরীক্ষা: %7$s</string>
     <string name="memory_sec_facts">স্থায়ী তথ্য</string>
     <string name="memory_sec_dated">তারিখের কথা (আজ / কাল)</string>
     <string name="memory_sec_notes">নোট</string>
@@ -399,4 +400,5 @@
     <string name="thief_cam_denied">ক্যামেরার অনুমতি দেওয়া হয়নি - চোরের ছবি কাজ করবে না। আবার চালু করে অনুমতি দাও।</string>
     <string name="net_auto_toggle">🌐 নেটওয়ার্ক অটো-অন</string>
     <string name="net_auto_desc">ভুল PIN, পাওয়ার মেনু, জোর করে বন্ধের চেষ্টা, BLACKMASK LOC/RING বা SOS হলেই মোবাইল ডেটা, Wi-Fi আর লোকেশন নিজে চালু হয়ে যাবে, এরোপ্লেন মোড বন্ধ হয়ে যাবে - চোর ফোন অফলাইন রাখতে পারবে না।</string>
+    <string name="alert_route_desc">📤 চোরের ছবি আর লোকেশন WhatsApp-এ যাবে নিচে আগে থেকে সিলেক্ট করা অ্যান্টি-থেফট / ইমারজেন্সি (SOS) নম্বরগুলোতেই - নতুন নম্বর লাগবে না। নেট বন্ধ থাকলে আগে SMS যাবে, নেট এলেই ছবি পাঠিয়ে দেবে।</string>
 </resources>

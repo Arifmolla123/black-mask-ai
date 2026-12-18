@@ -902,8 +902,10 @@ public class MainActivity extends Activity {
         String thief = cp.getString("diag_last_thief", "");
         String loc = cp.getString("diag_last_location", "");
         String net = cp.getString("diag_last_network", "");
+        String alertSend = cp.getString("diag_last_alertsend", "");
         if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()
-                && thief.isEmpty() && loc.isEmpty() && net.isEmpty()) {
+                && thief.isEmpty() && loc.isEmpty() && net.isEmpty()
+                && alertSend.isEmpty()) {
             tv.setText(R.string.tools_diag_none);
         } else {
             tv.setText(getString(R.string.tools_diag_label,
@@ -912,7 +914,8 @@ public class MainActivity extends Activity {
                     reminder.isEmpty() ? "-" : reminder,
                     thief.isEmpty() ? "-" : thief,
                     loc.isEmpty() ? "-" : loc,
-                    net.isEmpty() ? "-" : net));
+                    net.isEmpty() ? "-" : net,
+                    alertSend.isEmpty() ? "-" : alertSend));
         }
     }
 
@@ -923,6 +926,7 @@ public class MainActivity extends Activity {
         // spoken when the app opens (each at most once per level /
         // day inside BrainStrong, so resuming never nags).
         ThiefPhoto.checkNetReminder(this);
+        AlertSender.trySendQueued(this);
         BrainStrong.checkGuardian(this);
         BrainStrong.checkHabitOffer(this, true);
         refreshSongEmailStatus();

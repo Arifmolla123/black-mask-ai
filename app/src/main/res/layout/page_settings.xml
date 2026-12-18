@@ -732,6 +732,14 @@
                 android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/alert_route_desc"
+                android:textSize="11sp"
+                android:textColor="#C3CEDD"
+                android:paddingBottom="8dp" />
+
             <Button
                 android:id="@+id/thiefPhotoBtn"
                 android:layout_width="match_parent"

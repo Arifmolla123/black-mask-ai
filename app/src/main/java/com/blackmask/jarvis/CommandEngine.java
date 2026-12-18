@@ -4224,6 +4224,7 @@ public class CommandEngine {
                         + RingLocGuard.batteryLine(ctx, bat)
                         + RingLocGuard.timeLine(ctx);
                 sendSmsReported(ctx, num, msg, tag);
+                if (ThiefPhoto.isOnline(ctx)) AlertSender.sendText(ctx, msg);
                 // Lock the phone now that the SMS is out.
                 new Handler(Looper.getMainLooper()).post(() ->
                         BlackMaskAccessibilityService.doGlobal("lock"));

@@ -324,6 +324,20 @@ public final class ThiefPhoto {
             p.edit().putInt("thief_unseen", p.getInt("thief_unseen", 0) + 1).apply();
             diag(app, "captured ✓ " + reason + " " + stamp);
             sendAlertSms(app, reason, now, loc);
+            // WhatsApp route to selected number (v4.9.90): photo +
+            // location + time + reason. Queued if net is still off.
+            String caption = RingLocGuard.t(app,
+                    "Black Mask AI: suspicious try on your phone, thief photo!",
+                    "Black Mask AI: তোমার ফোনে সন্দেহজনক চেষ্টা হয়েছে, চোরের ছবি!",
+                    "Black Mask AI: आपके फोन पर संदिग्ध कोशिश हुई, चोर की फोटो!")
+                    + "\n" + RingLocGuard.t(app, "Reason: ", "কারণ: ", "कारण: ")
+                    + reasonLabel(app, reason)
+                    + "\n" + RingLocGuard.t(app, "Time: ", "সময়: ", "समय: ")
+                    + new SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
+                            .format(new Date(now))
+                    + (loc == null || loc.isEmpty() ? ""
+                            : RingLocGuard.locationLine(app, loc));
+            AlertSender.enqueuePhoto(app, jpg, caption);
             if (!isOnline(app)) {
                 // Net is off (thief keeps it off): remind once when
                 // net comes back. SMS above already went without net.
@@ -407,6 +421,7 @@ public final class ThiefPhoto {
     /** Once net is back, one reminder that a thief photo is waiting.
      * Also called on app open and boot. */
     public static void checkNetReminder(Context ctx) {
+        AlertSender.trySendQueued(ctx);
         try {
             Context app = ctx.getApplicationContext();
             SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);

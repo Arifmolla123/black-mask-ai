@@ -54,6 +54,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     public static final String ACTION_DOCTOR_SEARCH = "doctor_search"; // v4.9.78
     public static final String ACTION_DOCTOR_NAV = "doctor_nav"; // v4.9.86
     public static final String ACTION_NETWORK_ON = "network_on"; // v4.9.90
+    public static final String ACTION_WA_ALERT = "wa_alert"; // v4.9.90 photo
+    public static final String ACTION_WA_ALERT_TEXT = "wa_alert_text"; // v4.9.90 location
     public static final String ACTION_YT_PLAY = "yt_play";
     public static final String ACTION_WA_DRAFT = "wa_draft";
 
@@ -147,6 +149,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     }
                     clearPending();
                 }
+            } else if (ACTION_WA_ALERT.equals(pending)) {
+                handleWaAlert(root, true);
+            } else if (ACTION_WA_ALERT_TEXT.equals(pending)) {
+                handleWaAlert(root, false);
             } else if (ACTION_NETWORK_ON.equals(pending)) {
                 handleNetworkJob(root);
             } else if (ACTION_LOCATION_ON.equals(pending) || ACTION_LOCATION_OFF.equals(pending)) {
@@ -858,12 +864,16 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             instance.netQsSwiped = false; instance.netSeqOpened = false;
             java.util.Arrays.fill(instance.netQsTried, false);
             java.util.Arrays.fill(instance.netRoute, "");
+            instance.waAlertStart = 0; instance.waAlertBusyUntil = 0;
+            instance.waAlertTaps = 0; instance.waAlertDone = false;
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
                     || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)
                     || action.startsWith(ACTION_DOCTOR_SEARCH + ":")
                     || ACTION_DOCTOR_NAV.equals(action)
-                    || ACTION_NETWORK_ON.equals(action)) {
+                    || ACTION_NETWORK_ON.equals(action)
+                    || ACTION_WA_ALERT.equals(action)
+                    || ACTION_WA_ALERT_TEXT.equals(action)) {
                 instance.scheduleStepTimer();
             }
         }
@@ -931,6 +941,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                             handleYtPlay(null, root, p.substring(ACTION_YT_PLAY.length() + 1));
                         } else if (p.startsWith(ACTION_WA_DRAFT + ":")) {
                             handleWaDraft(null, root, p.substring(ACTION_WA_DRAFT.length() + 1));
+                        } else if (ACTION_WA_ALERT.equals(p)) {
+                            handleWaAlert(root, true);
+                        } else if (ACTION_WA_ALERT_TEXT.equals(p)) {
+                            handleWaAlert(root, false);
                         } else if (ACTION_NETWORK_ON.equals(p)) {
                             handleNetworkJob(root);
                         } else if (ACTION_LOCATION_ON.equals(p) || ACTION_LOCATION_OFF.equals(p)) {
@@ -1890,7 +1904,99 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
         // Net may already be back: pending thief photo reminder +
         // trusted SMS go out now (once, inside ThiefPhoto).
-        handler.postDelayed(() -> ThiefPhoto.checkNetReminder(this), 3000);
+        handler.postDelayed(() -> {
+            ThiefPhoto.checkNetReminder(this);
+            AlertSender.trySendQueued(this);
+        }, 3000);
+    }
+
+
+    // ---------- WhatsApp alert send (v4.9.90) ----------
+    // Arif's explicit exception for THIS feature only: thief photo /
+    // location alerts to his SELECTED number get the Send tap.
+    // Every other WhatsApp draft still NEVER sends (wa_draft types
+    // only). Verify after tap; retry once; never tap a picker.
+    private long waAlertStart = 0, waAlertBusyUntil = 0;
+    private int waAlertTaps = 0;
+    private boolean waAlertDone = false;
+
+    private void handleWaAlert(AccessibilityNodeInfo root, boolean photo) {
+        long now = SystemClock.uptimeMillis();
+        if (waAlertStart == 0) { waAlertStart = now; waAlertTaps = 0; waAlertDone = false; }
+        if (waAlertDone) return;
+        CharSequence pkgCs = root.getPackageName();
+        String pkg = pkgCs == null ? "" : pkgCs.toString();
+        if (!pkg.contains("whatsapp")) {
+            if (now - waAlertStart > 25000) waAlertFail("WhatsApp did not open");
+            return;
+        }
+        // Contact picker = jid was ignored. Never tap an arbitrary
+        // chat - abort and keep the photo queued.
+        if (screenHasAny(root, new String[]{"send to", "select contact",
+                "কার কাছে পাঠাবে", "किसे भेजें"}) && waAlertTaps == 0) {
+            waAlertFail("WhatsApp opened contact picker, not the selected chat");
+            return;
+        }
+        if (now < waAlertBusyUntil) return;
+        AccessibilityNodeInfo send = findByDescription(root,
+                "send", "পাঠাও", "পাঠান", "भेजें", "भेजो");
+        if (send == null) send = findClickableWithText(root, "Send", 0.5f);
+        if (send != null) {
+            if (waAlertTaps >= 2) { waAlertFail("Send tap did not go through"); return; }
+            waAlertTaps++;
+            Rect r = new Rect(); send.getBoundsInScreen(r);
+            waAlertBusyUntil = now + 3000;
+            tapAt(r.centerX(), r.centerY());
+            handler.postDelayed(() -> {
+                waAlertBusyUntil = 0;
+                AccessibilityNodeInfo root2 = getRootInActiveWindow();
+                boolean stillPreview = false;
+                if (root2 != null) {
+                    try {
+                        AccessibilityNodeInfo s2 = findByDescription(root2,
+                                "send", "পাঠাও", "পাঠান", "भेजें", "भेजो");
+                        // Photo preview keeps a Send FAB; chat screen
+                        // send button sits by the message box. Caption
+                        // text visible in chat = it went.
+                        String cap = getSharedPreferences("jarvis", MODE_PRIVATE)
+                                .getString("alert_queue_caption", "");
+                        String frag = cap.length() > 18 ? cap.substring(0, 18) : cap;
+                        boolean capSeen = !frag.isEmpty()
+                                && subtreeHasText(root2, frag.toLowerCase(Locale.ENGLISH));
+                        stillPreview = s2 != null && !capSeen && photo;
+                        if (capSeen || (!photo && s2 != null)) {
+                            // text route: prefilled box empties after send;
+                            // caption in chat proves it. Photo route same.
+                            if (capSeen) { waAlertSuccess(photo); return; }
+                        }
+                        if (!photo && !capSeen && waAlertTaps >= 1
+                                && now - waAlertStart > 6000) {
+                            waAlertSuccess(photo); return;
+                        }
+                    } finally { root2.recycle(); }
+                }
+                if (!stillPreview && photo) waAlertSuccess(photo);
+                // else: poll retries the tap once (waAlertTaps < 2)
+            }, 2800);
+            return;
+        }
+        if (now - waAlertStart > 25000) waAlertFail("Send button not found");
+    }
+
+    private void waAlertSuccess(boolean photo) {
+        if (waAlertDone) return;
+        waAlertDone = true;
+        clearPending();
+        AlertSender.onSent(this, photo);
+        performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    private void waAlertFail(String why) {
+        if (waAlertDone) return;
+        waAlertDone = true;
+        clearPending();
+        AlertSender.onFailed(this, why + ", SMS fallback already sent");
+        performGlobalAction(GLOBAL_ACTION_BACK);
     }
 
     private void clearLocPanelFlag() {
