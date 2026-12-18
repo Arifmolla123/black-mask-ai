@@ -52,6 +52,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     // ("wa_draft:<contact>\u001f<message>"). The draft only types the
     // message; it never taps Send.
     public static final String ACTION_DOCTOR_SEARCH = "doctor_search"; // v4.9.78
+    public static final String ACTION_DOCTOR_NAV = "doctor_nav"; // v4.9.86
     public static final String ACTION_YT_PLAY = "yt_play";
     public static final String ACTION_WA_DRAFT = "wa_draft";
 
@@ -121,7 +122,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
-            if (pending.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
+            if (ACTION_DOCTOR_NAV.equals(pending)) {
+                handleDoctorNav(root);
+            } else if (pending.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
                 handleDoctorSearch(root,
                         pending.substring(ACTION_DOCTOR_SEARCH.length() + 1));
             } else if (pending.startsWith(ACTION_YT_PLAY + ":")) {
@@ -672,6 +675,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // (v4.9.43) A new job restarts the in-app step machines.
         if (instance != null) {
             instance.ytStep = 0; instance.waStep = 0; instance.doctorSearchTyped = false;
+            instance.navPhase = -1; instance.navDone = false; instance.navScrolls = 0;
+            instance.navTaps = 0; instance.navSearchTyped = false;
+            instance.navToggleGesture = false; instance.navBusyUntil = 0;
             instance.locSince = 0; instance.locLogged = false; instance.locRowTapped = false; instance.locGestureTried = false;
             instance.locBusyUntil = 0; instance.locQsTried = false;
             instance.locQsTapped = false; instance.locWasOff = false;
@@ -679,7 +685,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
                     || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)
-                    || action.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
+                    || action.startsWith(ACTION_DOCTOR_SEARCH + ":")
+                    || ACTION_DOCTOR_NAV.equals(action)) {
                 instance.scheduleStepTimer();
             }
         }
@@ -688,7 +695,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 .remove("loc_panel_open").apply();
         // (v4.9.48) 25s, not 15s: on a slow phone the settings page
         // plus a row tap plus the toggle can take longer than 15s.
-        staticHandler.postDelayed(pendingClearTask, 25000);
+        // Doctor navigation scroll-searches and may tap through
+        // 3 levels plus a toggle - give it 60s, others 25s.
+        staticHandler.postDelayed(pendingClearTask,
+                ACTION_DOCTOR_NAV.equals(action) ? 60000 : 25000);
     }
 
     // (v4.9.48) Drive the in-app steps on a timer too, not only on
@@ -723,7 +733,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null) {
                     try {
-                        if (p.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
+                        if (ACTION_DOCTOR_NAV.equals(p)) {
+                            handleDoctorNav(root);
+                        } else if (p.startsWith(ACTION_DOCTOR_SEARCH + ":")) {
                             handleDoctorSearch(root,
                                     p.substring(ACTION_DOCTOR_SEARCH.length() + 1));
                         } else if (p.startsWith(ACTION_YT_PLAY + ":")) {
@@ -771,6 +783,356 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     }
                 }, 900);
                 clearPending();
+            }
+        } catch (Exception ignored) {}
+    }
+
+
+    // ---------- doctor navigation tap-through (v4.9.86) ----------
+    // Arif: the doctor "শুধু সেটিং-এ যাচ্ছে কিন্তু কোনো কিছুতে
+    // ট্যাপ করছে না" - it opened Settings and told HIM to tap.
+    // Now it taps through itself: direct intent page verified by
+    // screen text, else find the option row by multilingual
+    // label, scroll-search, tap (left-of-centre, never the toggle
+    // at the row's right edge), up to 3 levels, settings-search
+    // fallback, verify arrival, speak "পৌঁছে গেছি". A toggle is
+    // flipped only when PhoneDoctor already took his হ্যাঁ.
+    private int navPhase = -1; // 0 verify/find 1 row 2 search 3 arrival 4 toggle 5 toggle-verify
+    private boolean navDone = false;
+    private int navScrolls = 0;
+    private int navTaps = 0;
+    private boolean navSearchTyped = false;
+    private boolean navToggleGesture = false;
+    private long navBusyUntil = 0;
+    private long navPhaseSince = 0;
+    private long navStarted = 0;
+
+    private String[] navPrefLines(String key) {
+        String v = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString(key, "");
+        return v.isEmpty() ? new String[0] : v.split("\n");
+    }
+
+    private String navLoc(String en, String bn, String hi,
+                          String romanBn, String romanHi) {
+        int style = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getInt("doctor_nav_style", 1);
+        return CommandEngine.locStyle(style, en, bn, hi, romanBn, romanHi);
+    }
+
+    private void navSpeak(String text) {
+        logToChat("BLACK MASK", text);
+        java.util.ArrayList<String> chunks = new java.util.ArrayList<>();
+        chunks.add(text);
+        JarvisService.speakQueued(this, chunks);
+    }
+
+    private void navDiag(String what) {
+        String name = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("doctor_nav_name", "");
+        logToChat("BLACK MASK", "🩺 Doctor check: " + what
+                + " (" + name + ", taps " + navTaps
+                + ", scrolls " + navScrolls + ")");
+    }
+
+    /** Screen text contains any label (case-insensitive). */
+    private boolean screenHasAny(AccessibilityNodeInfo root, String[] labels) {
+        if (labels.length == 0) return false;
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        while (!q.isEmpty() && seen < 500) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            CharSequence t = n.getText();
+            CharSequence d = n.getContentDescription();
+            for (String label : labels) {
+                String needle = label.toLowerCase(Locale.ENGLISH);
+                if (t != null && t.toString().toLowerCase(Locale.ENGLISH)
+                        .contains(needle)) return true;
+                if (d != null && d.toString().toLowerCase(Locale.ENGLISH)
+                        .contains(needle)) return true;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        return false;
+    }
+
+    /** Arrival proof: a page-title label near the top of the
+     * screen, or a content label anywhere. The settings LIST also
+     * shows the row label, but lower down - that must not count. */
+    private boolean navArrived(AccessibilityNodeInfo root) {
+        String[] labels = navPrefLines("doctor_nav_labels");
+        float titleMaxY = getResources().getDisplayMetrics().heightPixels * 0.16f;
+        Rect bounds = new Rect();
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        while (!q.isEmpty() && seen < 500) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            CharSequence t = n.getText();
+            if (t != null) {
+                String low = t.toString().toLowerCase(Locale.ENGLISH);
+                n.getBoundsInScreen(bounds);
+                if (bounds.top < titleMaxY) {
+                    for (String label : labels) {
+                        if (low.contains(label.toLowerCase(Locale.ENGLISH))) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        return screenHasAny(root, navPrefLines("doctor_nav_verify"));
+    }
+
+    private AccessibilityNodeInfo navFindRow(AccessibilityNodeInfo root) {
+        for (String label : navPrefLines("doctor_nav_labels")) {
+            AccessibilityNodeInfo row =
+                    findClickableWithSubtreeText(root, label, 0.08f);
+            if (row != null) return row;
+        }
+        return null;
+    }
+
+    private void navTapRow(AccessibilityNodeInfo row) {
+        Rect r = new Rect();
+        row.getBoundsInScreen(r);
+        // Left-of-centre: the right edge of a settings row is
+        // often a toggle - navigation must never flip it.
+        tapAt(r.left + r.width() * 0.35f, r.centerY());
+        navTaps++;
+        navPhase = 3;
+        navPhaseSince = SystemClock.uptimeMillis();
+        navBusyUntil = navPhaseSince + 1400;
+    }
+
+    private void navArrive() {
+        int toggleOn = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getInt("doctor_nav_toggle_on", -1);
+        if (toggleOn >= 0) {
+            navPhase = 4;
+            navPhaseSince = SystemClock.uptimeMillis();
+            return;
+        }
+        navDone = true;
+        clearPending();
+        String name = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("doctor_nav_name", "");
+        String guide = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("doctor_nav_guide", "");
+        navDiag("arrived ✓ tapped through myself");
+        navSpeak(navLoc(
+                "Arrived - you are on the " + name + " page. " + guide,
+                "পৌঁছে গেছি — " + name + " পেজে আছো। " + guide,
+                "पहुँच गया - " + name + " पेज पर हो। " + guide,
+                "Pouche gechi — " + name + " page e acho. " + guide,
+                "Pahunch gaya - " + name + " page par ho. " + guide));
+    }
+
+    private void navFail(boolean toggleStage) {
+        if (navDone) return;
+        navDone = true;
+        clearPending();
+        String name = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("doctor_nav_name", "");
+        String onScreen = "";
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null) {
+                java.util.List<String> lines = collectScreenText(1);
+                StringBuilder sb = new StringBuilder();
+                for (String line : lines) {
+                    if (line == null || line.trim().isEmpty()) continue;
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(line.trim());
+                    if (sb.length() > 90) break;
+                }
+                onScreen = sb.toString();
+                root.recycle();
+            }
+        } catch (Exception ignored) {}
+        navDiag("FAILED " + (toggleStage ? "toggle not flipped" : "option not found"));
+        navSpeak(toggleStage ? navLoc(
+                "I reached the " + name + " page but could not flip the switch. The page is open - one tap on the switch from you.",
+                name + " পেজে পৌঁছেছি কিন্তু সুইচটা বদলাতে পারলাম না। পেজ খোলা আছে — সুইচে তুমি একটা চাপ দাও।",
+                name + " पेज पर पहुँचा पर स्विच नहीं बदल पाया। पेज खुला है - स्विच पर तुम एक टैप करो।",
+                name + " page e pouchechi kintu switch ta bodlate parlam na. Page khola ache — switch e tumi ekta chap dao.",
+                name + " page par pahuncha par switch nahi badal paya. Page khula hai - switch par tum ek tap karo.")
+                : navLoc(
+                "I could not find the " + name + " option on this phone. The screen now shows: "
+                        + onScreen + ". One tap from you on " + name + " if you see it.",
+                name + " অপশনটা এই ফোনে খুঁজে পেলাম না। এখন স্ক্রিনে আছে: "
+                        + onScreen + "। " + name + " দেখলে তুমি একটা চাপ দাও।",
+                name + " विकल्प इस फोन में नहीं मिला। स्क्रीन पर अभी है: "
+                        + onScreen + "। " + name + " दिखे तो तुम एक टैप करो।",
+                name + " option ta ei phone e khuje pelam na. Ekhon screen e ache: "
+                        + onScreen + ". " + name + " dekhle tumi ekta chap dao.",
+                name + " vikalp is phone mein nahi mila. Screen par abhi hai: "
+                        + onScreen + ". " + name + " dikhe to tum ek tap karo."));
+    }
+
+    private void handleDoctorNav(AccessibilityNodeInfo root) {
+        try {
+            long now = SystemClock.uptimeMillis();
+            if (navDone) return;
+            if (navPhase < 0) {
+                navPhase = 0;
+                navStarted = now;
+                navPhaseSince = now;
+            }
+            if (now < navBusyUntil) return;
+            if (now - navStarted > 55000) { navFail(navPhase >= 4); return; }
+            CharSequence pkgCs = root.getPackageName();
+            String pkg = pkgCs == null ? "" : pkgCs.toString();
+            if (pkg.equals(getPackageName())) {
+                // Settings has not come to the front yet.
+                if (now - navStarted > 9000) navFail(false);
+                return;
+            }
+            switch (navPhase) {
+                case 0: // direct intent may already be the page
+                    if (navArrived(root)) { navArrive(); return; }
+                    if (now - navPhaseSince > 2600) {
+                        navPhase = 1;
+                        navPhaseSince = now;
+                    }
+                    return;
+                case 1: { // find + tap the option row, scroll-search
+                    if (navArrived(root)) { navArrive(); return; }
+                    AccessibilityNodeInfo row = navFindRow(root);
+                    if (row != null) { navTapRow(row); return; }
+                    if (navScrolls < 6) {
+                        AccessibilityNodeInfo sc = findScrollable(root);
+                        boolean scrolled = sc != null && sc.performAction(
+                                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                        if (!scrolled) scrollBy(1);
+                        navScrolls++;
+                        navBusyUntil = now + 950;
+                    } else {
+                        navPhase = 2;
+                        navPhaseSince = now;
+                    }
+                    return;
+                }
+                case 2: { // settings-search fallback, then tap result
+                    if (!navSearchTyped) {
+                        AccessibilityNodeInfo box = findByDescription(root,
+                                "search", "search settings", "খুঁজুন",
+                                "অনুসন্ধান", "खोजें");
+                        if (box == null) {
+                            box = findClickableWithText(root, "Search", 0f);
+                        }
+                        if (box == null) { navFail(false); return; }
+                        box.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        final String query = getSharedPreferences("jarvis",
+                                MODE_PRIVATE).getString("doctor_nav_search", "");
+                        handler.postDelayed(() -> {
+                            if (typeIntoMessageField(query)) {
+                                navSearchTyped = true;
+                                navPhaseSince = SystemClock.uptimeMillis();
+                            }
+                        }, 900);
+                        navBusyUntil = now + 2000;
+                        return;
+                    }
+                    AccessibilityNodeInfo row = navFindRow(root);
+                    if (row != null) { navTapRow(row); return; }
+                    if (now - navPhaseSince > 7000) navFail(false);
+                    return;
+                }
+                case 3: // verify arrival after a tap
+                    if (navArrived(root)) { navArrive(); return; }
+                    if (now - navPhaseSince > 5200) {
+                        if (navTaps < 3) {
+                            navPhase = 1;
+                            navScrolls = 0;
+                            navPhaseSince = now;
+                        } else {
+                            navFail(false);
+                        }
+                    }
+                    return;
+                case 4: { // flip the toggle (his হ্যাঁ already taken)
+                    int toggleOn = getSharedPreferences("jarvis",
+                            MODE_PRIVATE).getInt("doctor_nav_toggle_on", -1);
+                    boolean wantOn = toggleOn == 1;
+                    String[] labels = navPrefLines("doctor_nav_toggle_labels");
+                    AccessibilityNodeInfo sw = labels.length == 0 ? null
+                            : findSwitchNearAny(root, labels);
+                    if (sw == null) {
+                        if (now - navPhaseSince > 6000) navFail(true);
+                        return;
+                    }
+                    if (sw.isCheckable() && sw.isChecked() == wantOn) {
+                        navPhase = 5;
+                        navPhaseSince = now;
+                        return;
+                    }
+                    Rect r = new Rect();
+                    sw.getBoundsInScreen(r);
+                    if (!sw.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        tapAt(r.centerX(), r.centerY());
+                        navToggleGesture = true;
+                    }
+                    navPhase = 5;
+                    navPhaseSince = now;
+                    navBusyUntil = now + 1300;
+                    return;
+                }
+                case 5: { // verify the toggle really flipped
+                    int toggleOn = getSharedPreferences("jarvis",
+                            MODE_PRIVATE).getInt("doctor_nav_toggle_on", -1);
+                    boolean wantOn = toggleOn == 1;
+                    String[] labels = navPrefLines("doctor_nav_toggle_labels");
+                    AccessibilityNodeInfo sw = labels.length == 0 ? null
+                            : findSwitchNearAny(root, labels);
+                    if (sw != null && sw.isCheckable()
+                            && sw.isChecked() == wantOn) {
+                        navDone = true;
+                        clearPending();
+                        String name = getSharedPreferences("jarvis",
+                                MODE_PRIVATE).getString("doctor_nav_name", "");
+                        navDiag("toggle ✓ flipped and verified");
+                        navSpeak(navLoc(
+                                "Done - " + name + " is now "
+                                        + (wantOn ? "ON." : "OFF."),
+                                "হয়ে গেছে — " + name + " এখন "
+                                        + (wantOn ? "চালু।" : "বন্ধ।"),
+                                "हो गया - " + name + " अब "
+                                        + (wantOn ? "चालू है।" : "बंद है।"),
+                                "Hoye geche — " + name + " ekhon "
+                                        + (wantOn ? "chalu." : "bondho."),
+                                "Ho gaya - " + name + " ab "
+                                        + (wantOn ? "chalu hai." : "band hai.")));
+                        return;
+                    }
+                    if (now - navPhaseSince > 3500) {
+                        if (!navToggleGesture && sw != null) {
+                            Rect r = new Rect();
+                            sw.getBoundsInScreen(r);
+                            tapAt(r.centerX(), r.centerY());
+                            navToggleGesture = true;
+                            navPhaseSince = now;
+                            navBusyUntil = now + 1300;
+                        } else {
+                            navFail(true);
+                        }
+                    }
+                    return;
+                }
+                default:
+                    return;
             }
         } catch (Exception ignored) {}
     }

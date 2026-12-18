@@ -294,20 +294,59 @@ public class PhoneDoctor {
         String state = stateLine(ctx, cat[0], style);
         String name = style == 1 ? cat[5] : cat[4];
         String guide = style == 1 ? cat[7] : cat[6];
+        String[] nav = navForCat(cat[0]);
+        // A fixable toggle behind the problem (Wi-Fi off, location
+        // off, aeroplane mode on): ask his হ্যাঁ, then tap it himself.
+        int fixToggle = -1;
+        if ("wifi".equals(cat[0])) {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wm != null && !wm.isWifiEnabled()) fixToggle = 1;
+        } else if ("location".equals(cat[0])) {
+            int mode = Settings.Secure.getInt(ctx.getContentResolver(),
+                    Settings.Secure.LOCATION_MODE,
+                    Settings.Secure.LOCATION_MODE_OFF);
+            if (mode == Settings.Secure.LOCATION_MODE_OFF) fixToggle = 1;
+        } else if (("net".equals(cat[0]) || "sim".equals(cat[0]))
+                && Settings.Global.getInt(ctx.getContentResolver(),
+                        Settings.Global.AIRPLANE_MODE_ON, 0) == 1) {
+            // Aeroplane mode row lives on the network page.
+            nav = navForCat("net");
+            fixToggle = 0;
+            if (nav != null) {
+                String[] copy = nav.clone();
+                copy[7] = "Aeroplane mode|Airplane mode|এরোপ্লেন মোড|एयरप्लेन मोड";
+                copy[5] = "aeroplane mode";
+                copy[6] = "এরোপ্লেন মোড";
+                nav = copy;
+            }
+        }
+        if (fixToggle >= 0 && nav != null && !nav[7].isEmpty()) {
+            askToggle(ctx, nav, fixToggle, style, reply,
+                    loc(style,
+                            "Understood - " + name + " problem. " + state,
+                            "বুঝেছি — " + name + "-এর সমস্যা। " + state,
+                            "समझा - " + name + " की समस्या। " + state,
+                            "Bujhechi — " + name + " er somossa. " + state,
+                            "Samjha - " + name + " ki samasya. " + state));
+            return;
+        }
         reply.say(loc(style,
                 "Understood - " + name + " problem. " + state
-                        + "I am opening the exact settings page. " + guide
-                        + " I will not change anything myself - tap where I say.",
+                        + "I am going to the exact settings page myself, tapping through.",
                 "বুঝেছি — " + name + "-এর সমস্যা। " + state
-                        + "সেটিংসের ঠিক জায়গাটা খুলে দিচ্ছি। " + guide
-                        + " আমি নিজে কিছু বদলাবো না — যেখানে বলবো সেখানে চাপ দাও।",
+                        + "সেটিংসের ঠিক জায়গাটায় নিজেই ট্যাপ করে যাচ্ছি।",
                 "समझा - " + name + " की समस्या। " + state
-                        + "सेटिंग्स का सही पेज खोल रहा हूँ। " + guide,
+                        + "सेटिंग्स के सही पेज पर खुद टैप करके जा रहा हूँ।",
                 "Bujhechi — " + name + " er somossa. " + state
-                        + "Settings er thik jaygata khule dicchi. " + guide,
+                        + "Settings er thik jaygatay nijei tap kore jacchhi.",
                 "Samjha - " + name + " ki samasya. " + state
-                        + "Settings ka sahi page khol raha hoon. " + guide));
-        openSettings(ctx, cat);
+                        + "Settings ke sahi page par khud tap karke ja raha hoon."));
+        if (nav != null) {
+            startNav(ctx, nav, -1, style, guide);
+        } else {
+            openSettings(ctx, cat);
+        }
     }
 
     private static void openSettings(Context ctx, String[] cat) {
@@ -377,10 +416,324 @@ public class PhoneDoctor {
         }).start();
     }
 
+
+    // ---------- settings navigation (v4.9.86) ----------
+    // Arif: "সেটিং-এ যাওয়া এবং অপশন ট্যাপ করা, ফোনের ডাক্তার
+    // বলেছিলে কিন্তু সে শুধু সেটিং-এ যাচ্ছে কিন্তু কোনো কিছুতে
+    // ট্যাপ করছে না, আমি বলেছি তুমি About phone-এ যাও তো সে
+    // যাচ্ছে না, আমাকেই যেতে বলছে". Root cause: the doctor only
+    // opened a page (or typed a settings search) and told HIM to
+    // tap - no code ever tapped an option row, and "About
+    // phone-এ যাও" matched no trigger at all. Now navigation is
+    // automatic: direct intent first, else the accessibility
+    // service finds the row by multilingual label, scroll-searches,
+    // taps it (up to 3 levels), verifies arrival by screen text
+    // and speaks "পৌঁছে গেছি". CHANGING a toggle still asks his
+    // হ্যাঁ first; pure navigation needs no permission.
+    // id, ask keywords, direct intent, row labels, content-verify
+    // labels, name en, name bn, toggle labels ("" = none)
+    private static final String[][] NAV = {
+        {"about", "about phone|about device|এবাউট ফোন|অ্যাবাউট ফোন|ফোন সম্পর্কে|ডিভাইস সম্পর্কে|phone info|my device|मेरे फोन|फ़ोन के बारे|फोन के बारे",
+         "android.settings.DEVICE_INFO_SETTINGS",
+         "About phone|About device|ফোন সম্পর্কে|ডিভাইস সম্পর্কে|फ़ोन के बारे में|फोन के बारे में|डिवाइस के बारे में|My device|About",
+         "Android version|Model|Build number|অ্যান্ড্রয়েড সংস্করণ|মডেল|बिल्ड नंबर|मॉडल|Device name|ডিভাইসের নাম",
+         "About phone", "About phone", ""},
+        {"battery", "ব্যাটারি সেটিং|ব্যাটারিতে|battery setting|battery page|बैटरी सेटिंग|ব্যাটারি অপশন",
+         "android.settings.BATTERY_SAVER_SETTINGS",
+         "Battery|ব্যাটারি|बैटरी",
+         "Battery usage|Battery saver|ব্যাটারি ব্যবহার|बैटरी उपयोग|Charging|চার্জিং",
+         "battery", "ব্যাটারি", "Battery Saver|ব্যাটারি সেভার|बैटरी सेवर"},
+        {"storage", "স্টোরেজ সেটিং|স্টোরেজে|storage setting|storage page|स्टोरेज सेटिंग",
+         "android.settings.INTERNAL_STORAGE_SETTINGS",
+         "Storage|স্টোরেজ|स्टोरेज",
+         "Free up space|Used|Apps|স্টোরেজ|उपयोग|Free space|ফাঁকা জায়গা",
+         "storage", "স্টোরেজ", ""},
+        {"wifi", "ওয়াইফাই সেটিং|ওয়াইফাইয়ে|wifi setting|wi-fi setting|wifi page",
+         "android.settings.WIFI_SETTINGS",
+         "Wi-Fi|WiFi|ওয়াইফাই|वाई-फ़ाई|वाईफाई",
+         "Wi-Fi|ওয়াইফাই|Saved networks|সংরক্ষিত নেটওয়ার্ক",
+         "Wi-Fi", "ওয়াইফাই", "Wi-Fi|ওয়াইফাই|वाई-फ़ाई"},
+        {"bluetooth", "ব্লুটুথ সেটিং|ব্লুটুথে|bluetooth setting|bluetooth page",
+         "android.settings.BLUETOOTH_SETTINGS",
+         "Bluetooth|ব্লুটুথ|ब्लूटूथ",
+         "Pair new device|Paired devices|ব্লুটুথ|ब्लूटूथ",
+         "Bluetooth", "ব্লুটুথ", "Bluetooth|ব্লুটুথ|ब्लूटूथ"},
+        {"display", "ডিসপ্লে সেটিং|ডিসপ্লেতে|display setting|display page|ব্রাইটনেস সেটিং",
+         "android.settings.DISPLAY_SETTINGS",
+         "Display|ডিসপ্লে|डिस्प्ले",
+         "Brightness|উজ্জ্বলতা|चमक|Dark theme|ডার্ক",
+         "display", "ডিসপ্লে", ""},
+        {"sound", "সাউন্ড সেটিং|আওয়াজের সেটিং|sound setting|sound page",
+         "android.settings.SOUND_SETTINGS",
+         "Sound|সাউন্ড|आवाज़|শব্দ",
+         "Media volume|Ring volume|মিডিয়া|रिंग",
+         "sound", "আওয়াজ", ""},
+        {"location", "লোকেশন সেটিং|লোকেশনে|location setting|location page",
+         "android.settings.LOCATION_SOURCE_SETTINGS",
+         "Location|লোকেশন|অবস্থান|स्थान|लोकेशन",
+         "Use location|লোকেশন|অবস্থান|स्थान|App location",
+         "location", "লোকেশন", "Use location|Location|লোকেশন|অবস্থান|स्थान"},
+        {"net", "মোবাইল ডেটা সেটিং|ডেটা সেটিং|সিম সেটিং|নেটওয়ার্ক সেটিং|mobile data setting|sim setting|network setting",
+         "android.settings.DATA_ROAMING_SETTINGS",
+         "SIM|Mobile network|মোবাইল নেটওয়ার্ক|সিম|सिम|मोबाइल नेटवर्क",
+         "Mobile data|মোবাইল ডেটা|मोबाइल डेटा|Roaming|রোমিং",
+         "SIM and network", "সিম আর নেটওয়ার্ক", "Mobile data|মোবাইল ডেটা|मोबाइल डेटा"},
+        {"hotspot", "হটস্পট সেটিং|হটস্পটে|hotspot setting|hotspot page",
+         "android.settings.TETHER_SETTINGS",
+         "Hotspot|হটস্পট|हॉटस्पॉट|Tethering",
+         "Hotspot|হটস্পট|हॉटस्पॉट|Password|পাসওয়ার্ড",
+         "hotspot", "হটস্পট", "Hotspot|হটস্পট|हॉटस्पॉट"},
+        {"apps", "অ্যাপ সেটিং|অ্যাপে যাও|apps setting|app setting|অ্যাপের পেজ",
+         "android.settings.APPLICATION_SETTINGS",
+         "Apps|অ্যাপ|ऐप्स|Applications",
+         "See all apps|সব অ্যাপ|सभी ऐप|Default apps",
+         "apps", "অ্যাপ", ""},
+        {"notification", "নোটিফিকেশন সেটিং|নোটিফিকেশনে|notification setting|notification page",
+         "android.settings.NOTIFICATION_SETTINGS",
+         "Notifications|নোটিফিকেশন|नोटिफिकेशन",
+         "App notifications|নোটিফিকেশন|नोटिफिकेशन|Do Not Disturb",
+         "notifications", "নোটিফিকেশন", ""},
+        {"accessibility", "অ্যাক্সেসিবিলিটি সেটিং|অ্যাক্সেসিবিলিটিতে|accessibility setting|accessibility page",
+         "android.settings.ACCESSIBILITY_SETTINGS",
+         "Accessibility|অ্যাক্সেসিবিলিটি|एक्सेसिबिलिटी",
+         "Installed apps|Installed services|ইনস্টল করা|इंस्टॉल",
+         "accessibility", "অ্যাক্সেসিবিলিটি", ""},
+        {"keyboard", "কিবোর্ড সেটিং|কিবোর্ডে|keyboard setting|keyboard page",
+         "android.settings.INPUT_METHOD_SETTINGS",
+         "Keyboard|কিবোর্ড|कीबोर्ड|Languages & input|ভাষা",
+         "On-screen keyboard|কিবোর্ড|कीबोर्ड|Voice input",
+         "keyboard", "কিবোর্ড", ""},
+        {"update", "সফটওয়্যার আপডেট|software update|সিস্টেম আপডেট|system update|আপডেট সেটিং",
+         "android.settings.SYSTEM_UPDATE_SETTINGS",
+         "Software update|System update|সফটওয়্যার আপডেট|सॉफ़्टवेयर अपडेट",
+         "Check for updates|আপডেট|अपडेट|Last checked",
+         "software update", "সফটওয়্যার আপডেট", ""},
+        {"security", "সিকিউরিটি সেটিং|security setting|নিরাপত্তা সেটিং|security page",
+         "android.settings.SECURITY_SETTINGS",
+         "Security|সিকিউরিটি|निरापত্তা|सुरक्षा|Privacy",
+         "Screen lock|স্ক্রিন লক|स्क्रीन लॉक|Fingerprint|ফিঙ্গারপ্রিন্ট",
+         "security", "সিকিউরিটি", ""},
+        {"datetime", "তারিখ সেটিং|সময় সেটিং|date setting|time setting|তারিখ আর সময়",
+         "android.settings.DATE_SETTINGS",
+         "Date & time|তারিখ ও সময়|दिनांक|Date and time",
+         "Automatic|স্বয়ংক্রিয়|Time zone|টাইম জোন",
+         "date and time", "তারিখ আর সময়", ""},
+        {"language", "ভাষা সেটিং|language setting|ভাষার পেজ",
+         "android.settings.LOCALE_SETTINGS",
+         "Languages|ভাষা|भाषा|Language",
+         "App languages|ভাষা|भाषा|Add a language",
+         "language", "ভাষা", ""},
+    };
+
+    private static String[] matchNav(String text) {
+        String low = text.toLowerCase(Locale.ENGLISH);
+        for (String[] n : NAV) {
+            for (String k : n[1].split("\\|")) {
+                if (text.contains(k) || low.contains(k)) return n;
+            }
+        }
+        return null;
+    }
+
+    private static String[] navForCat(String catId) {
+        String id = catId;
+        if ("charging".equals(id) || "slow".equals(id)) id = "battery";
+        if ("appcrash".equals(id) || "autostart".equals(id)) id = "apps";
+        if ("sim".equals(id)) id = "net";
+        for (String[] n : NAV) if (n[0].equals(id)) return n;
+        return null;
+    }
+
+    private static boolean hasNavVerb(String text, String low) {
+        String[] verbs = {"যাও", "জাও", "যেতে", "নিয়ে যাও", "খোলো", "খুলে দাও",
+                "খুলে", "দেখাও", "চলো", "পেজে", "অপশনে", "সেটিং-এ", "সেটিংসে",
+                "सेटिंग में", "खोलो", "दिखाओ", "ले जाओ", "जाओ", "पेज पर"};
+        for (String v : verbs) if (text.contains(v)) return true;
+        String[] roman = {"kholo", "dikhao", "le jao", "jao", "go to", "open",
+                "show", "settings me", "setting e", "page e", "option ta"};
+        for (String v : roman) if (low.contains(v)) return true;
+        return false;
+    }
+
+    /** "About phone-এ যাও" / "ব্যাটারি সেটিং-এ যাও" / "storage
+     * optionটা খোলো": go to a settings page himself and tap
+     * through. A plain toggle ask ("ওয়াইফাই চালু করো", no nav
+     * verb) is NOT navigation - the existing switch branch owns it. */
+    public static boolean isNavAsk(String text, String low) {
+        if (text == null) return false;
+        String l = low == null ? text.toLowerCase(Locale.ENGLISH) : low;
+        if (matchNav(text) == null) return false;
+        return hasNavVerb(text, l);
+    }
+
+    public static void startNavAsk(Context ctx, String text, int style,
+                                   CommandEngine.Reply reply) {
+        String[] nav = matchNav(text);
+        if (nav == null) return;
+        String low = text.toLowerCase(Locale.ENGLISH);
+        // Nav + change ("ওয়াইফাই খুলে চালু করো"): changing a toggle
+        // asks his হ্যাঁ first, then the app taps it for him.
+        int toggleOn = -1;
+        if (!nav[7].isEmpty()) {
+            if (text.contains("চালু") || text.contains("অন কর") || low.contains(" on")
+                    || text.contains("चालू")) toggleOn = 1;
+            else if (text.contains("বন্ধ") || text.contains("অফ কর") || low.contains(" off")
+                    || text.contains("बंद")) toggleOn = 0;
+        }
+        String name = style == 1 ? nav[6] : nav[5];
+        if (toggleOn >= 0) {
+            askToggle(ctx, nav, toggleOn, style, reply, "");
+            return;
+        }
+        reply.say(loc(style,
+                "Going to " + name + " myself - watch, I will tap through.",
+                name + "-এ নিজেই যাচ্ছি — দেখো, ট্যাপ করে পৌঁছে যাচ্ছি।",
+                name + " पर खुद जा रहा हूँ - देखो, टैप करके पहुँचता हूँ।",
+                name + " e nijei jacchhi — dekho, tap kore pouche jacchhi.",
+                name + " par khud ja raha hoon - dekho, tap karke pahunchta hoon."));
+        startNav(ctx, nav, -1, style, "");
+    }
+
+    /** Ask his হ্যাঁ before CHANGING a setting; navigation to the
+     * page itself needs no permission. */
+    private static void askToggle(Context ctx, String[] nav, int toggleOn,
+                                  int style, CommandEngine.Reply reply,
+                                  String lead) {
+        String name = style == 1 ? nav[6] : nav[5];
+        cp(ctx).edit().putString("doctor_state", "await_toggle")
+                .putString("doctor_nav_id", nav[0])
+                .putInt("doctor_toggle_on", toggleOn)
+                .putInt("doctor_style", style)
+                .putLong("doctor_time", System.currentTimeMillis())
+                .apply();
+        reply.say(lead + loc(style,
+                "Shall I turn " + name + (toggleOn == 1 ? " ON" : " OFF")
+                        + " myself? Say yes.",
+                name + (toggleOn == 1 ? " চালু" : " বন্ধ")
+                        + " করে দেবো নিজে? হ্যাঁ বলো।",
+                name + (toggleOn == 1 ? " चालू" : " बंद")
+                        + " कर दूँ खुद? हाँ बोलो।",
+                name + (toggleOn == 1 ? " chalu" : " bondho")
+                        + " kore debo nije? Ha bolo.",
+                name + (toggleOn == 1 ? " chalu" : " band")
+                        + " kar doon khud? Ha bolo."));
+    }
+
+    /** Write the nav job for the accessibility service and open
+     * the direct page (or Settings list to tap through). */
+    static void startNav(Context ctx, String[] nav, int toggleOn,
+                         int style, String guide) {
+        String name = style == 1 ? nav[6] : nav[5];
+        if (!BlackMaskAccessibilityService.isEnabled(ctx)) {
+            // No auto-tap: still open the page, say plainly why he
+            // must tap this once, and how to enable auto-tap.
+            try {
+                Intent i = new Intent(nav[2]);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception e) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                } catch (Exception ignored) {}
+            }
+            JarvisService.logLine(ctx, "BLACK MASK", loc(style,
+                    "Auto-tap (Accessibility) is off, so I opened the page but cannot tap. Turn on Black Mask AI in Settings > Accessibility, then I will tap through myself.",
+                    "অটো-ট্যাপ (Accessibility) বন্ধ আছে, তাই পেজ খুললাম কিন্তু ট্যাপ করতে পারছি না। Settings → Accessibility-তে Black Mask AI চালু করলে নিজেই ট্যাপ করে যাবো।",
+                    "ऑटो-टैप (Accessibility) बंद है, इसलिए पेज खोला पर टैप नहीं कर सकता। Settings > Accessibility में Black Mask AI चालू करो, फिर खुद टैप करके जाऊँगा।",
+                    "Auto-tap (Accessibility) bondho ache, tai page khullam kintu tap korte parchi na. Settings > Accessibility te Black Mask AI chalu korle nijei tap kore jabo.",
+                    "Auto-tap (Accessibility) band hai, isliye page khola par tap nahi kar sakta. Settings > Accessibility mein Black Mask AI chalu karo, phir khud tap karke jaunga."));
+            return;
+        }
+        SharedPreferences p = ctx.getSharedPreferences("jarvis",
+                Context.MODE_PRIVATE);
+        p.edit()
+                .putString("doctor_nav_labels", nav[3].replace('|', '\n'))
+                .putString("doctor_nav_verify", nav[4].replace('|', '\n'))
+                .putString("doctor_nav_name", name)
+                .putInt("doctor_nav_style", style)
+                .putString("doctor_nav_guide", guide == null ? "" : guide)
+                .putString("doctor_nav_toggle_labels",
+                        nav[7].replace('|', '\n'))
+                .putInt("doctor_nav_toggle_on", toggleOn)
+                .putString("doctor_nav_search", nav[3].split("\\|")[0])
+                .apply();
+        BlackMaskAccessibilityService.setPendingAction(ctx,
+                BlackMaskAccessibilityService.ACTION_DOCTOR_NAV);
+        try {
+            Intent i = new Intent(nav[2]);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            try {
+                Intent i = new Intent(Settings.ACTION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception ignored) {}
+        }
+    }
+
     /** Follow-up description after "আমার মোবাইলে সমস্যা". */
     public static boolean handlePending(Context ctx, String text,
                                         CommandEngine.Reply reply) {
         SharedPreferences p = cp(ctx);
+        if ("await_toggle".equals(p.getString("doctor_state", ""))) {
+            if (System.currentTimeMillis() - p.getLong("doctor_time", 0) > 120000) {
+                p.edit().remove("doctor_state").apply();
+                return false;
+            }
+            String low = text.toLowerCase(Locale.ENGLISH).trim();
+            boolean yes = text.contains("হ্যাঁ") || text.contains("হ্যা")
+                    || text.contains("ঠিক আছে") || text.contains("করে দাও")
+                    || text.contains("हाँ") || text.contains("कर दो")
+                    || low.equals("yes") || low.equals("ha") || low.equals("han")
+                    || low.contains("kore dao") || low.contains("kar do");
+            boolean no = text.contains("না") || text.contains("থাক")
+                    || text.contains("नहीं") || low.equals("no")
+                    || low.equals("na") || low.equals("nahi");
+            int style = p.getInt("doctor_style", 1);
+            if (!yes && !no) {
+                // Unrelated command cancels silently and runs.
+                p.edit().remove("doctor_state").apply();
+                return false;
+            }
+            String navId = p.getString("doctor_nav_id", "");
+            int toggleOn = p.getInt("doctor_toggle_on", -1);
+            p.edit().remove("doctor_state").apply();
+            String[] nav = null;
+            for (String[] n : NAV) if (n[0].equals(navId)) nav = n;
+            if (no || nav == null) {
+                reply.say(loc(style, "Okay, I will not change it.",
+                        "ঠিক আছে, বদলাবো না।", "ठीक है, नहीं बदलूँगा।",
+                        "Thik ache, bodlabo na.", "Thik hai, nahi badlunga."));
+                return true;
+            }
+            // Aeroplane-mode fix stored under the net page.
+            if ("net".equals(navId) && toggleOn == 0) {
+                String[] copy = nav.clone();
+                copy[7] = "Aeroplane mode|Airplane mode|এরোপ্লেন মোড|एयरप्लेन मोड";
+                copy[5] = "aeroplane mode";
+                copy[6] = "এরোপ্লেন মোড";
+                nav = copy;
+            }
+            String name = style == 1 ? nav[6] : nav[5];
+            reply.say(loc(style,
+                    "Okay - going there myself and turning " + name
+                            + (toggleOn == 1 ? " ON." : " OFF."),
+                    "ঠিক আছে — নিজেই গিয়ে " + name
+                            + (toggleOn == 1 ? " চালু" : " বন্ধ") + " করে দিচ্ছি।",
+                    "ठीक है - खुद जाकर " + name
+                            + (toggleOn == 1 ? " चालू" : " बंद") + " कर देता हूँ।",
+                    "Thik ache — nijei giye " + name
+                            + (toggleOn == 1 ? " chalu" : " bondho")
+                            + " kore dicchhi.",
+                    "Thik hai - khud jakar " + name
+                            + (toggleOn == 1 ? " chalu" : " band")
+                            + " kar deta hoon."));
+            startNav(ctx, nav, toggleOn, style, "");
+            return true;
+        }
         if (!"await_problem".equals(p.getString("doctor_state", ""))) {
             return false;
         }
