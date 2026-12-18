@@ -4223,7 +4223,7 @@ public class CommandEngine {
                         + locationOutcomeNote(ctx, outcome)
                         + RingLocGuard.batteryLine(ctx, bat)
                         + RingLocGuard.timeLine(ctx);
-                sendSmsReported(ctx, num, msg, tag);
+                if (AlertSender.smsAllowed(ctx)) sendSmsReported(ctx, num, msg, tag);
                 if (ThiefPhoto.isOnline(ctx)) AlertSender.sendText(ctx, msg);
                 // Lock the phone now that the SMS is out.
                 new Handler(Looper.getMainLooper()).post(() ->
@@ -4280,6 +4280,8 @@ public class CommandEngine {
                 + (locOutcome == null ? "" : locationOutcomeNote(ctx, locOutcome))
                 + RingLocGuard.batteryLine(ctx, bat)
                 + RingLocGuard.timeLine(ctx);
+        if (ThiefPhoto.isOnline(ctx)) AlertSender.sendText(ctx, msg);
+        if (!AlertSender.smsAllowed(ctx)) return 1;
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return -1;
         int sent = 0;
         for (String num : nums) {

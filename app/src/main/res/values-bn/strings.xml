@@ -401,4 +401,8 @@
     <string name="net_auto_toggle">🌐 নেটওয়ার্ক অটো-অন</string>
     <string name="net_auto_desc">ভুল PIN, পাওয়ার মেনু, জোর করে বন্ধের চেষ্টা, BLACKMASK LOC/RING বা SOS হলেই মোবাইল ডেটা, Wi-Fi আর লোকেশন নিজে চালু হয়ে যাবে, এরোপ্লেন মোড বন্ধ হয়ে যাবে - চোর ফোন অফলাইন রাখতে পারবে না।</string>
     <string name="alert_route_desc">📤 চোরের ছবি আর লোকেশন WhatsApp-এ যাবে নিচে আগে থেকে সিলেক্ট করা অ্যান্টি-থেফট / ইমারজেন্সি (SOS) নম্বরগুলোতেই - নতুন নম্বর লাগবে না। নেট বন্ধ থাকলে আগে SMS যাবে, নেট এলেই ছবি পাঠিয়ে দেবে।</string>
+    <string name="alert_route_title">পাঠানোর রাস্তা</string>
+    <string name="alert_route_both">দুটোই</string>
+    <string name="alert_route_whatsapp">WhatsApp</string>
+    <string name="alert_route_sms">SMS</string>
 </resources>

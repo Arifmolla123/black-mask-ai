@@ -398,6 +398,16 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(this, AntiTheftCheckActivity.class)); } catch (Exception ignored) {}
         });
         setupSosPicker(R.id.antitheftPick, REQ_THEFT);
+        // Sending route selector (v4.9.90): WhatsApp / SMS / both.
+        android.widget.RadioGroup routeGroup = findViewById(R.id.alertRouteGroup);
+        if (routeGroup != null) {
+            String route = prefs.getString("alert_route", "both");
+            routeGroup.check("whatsapp".equals(route) ? R.id.routeWhatsapp
+                    : "sms".equals(route) ? R.id.routeSms : R.id.routeBoth);
+            routeGroup.setOnCheckedChangeListener((g, id) -> prefs.edit()
+                    .putString("alert_route", id == R.id.routeWhatsapp ? "whatsapp"
+                            : id == R.id.routeSms ? "sms" : "both").apply());
+        }
         refreshAntiTheftLabels();
 
         // Thief photo (v4.9.88): on by default with anti-theft; turning

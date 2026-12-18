@@ -740,6 +740,43 @@
                 android:textColor="#C3CEDD"
                 android:paddingBottom="8dp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/alert_route_title"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF"
+                android:paddingTop="6dp" />
+
+            <RadioGroup
+                android:id="@+id/alertRouteGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/routeBoth"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/alert_route_both"
+                    android:textColor="#FFFFFF" />
+
+                <RadioButton
+                    android:id="@+id/routeWhatsapp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/alert_route_whatsapp"
+                    android:textColor="#FFFFFF" />
+
+                <RadioButton
+                    android:id="@+id/routeSms"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/alert_route_sms"
+                    android:textColor="#FFFFFF" />
+            </RadioGroup>
+
             <Button
                 android:id="@+id/thiefPhotoBtn"
                 android:layout_width="match_parent"

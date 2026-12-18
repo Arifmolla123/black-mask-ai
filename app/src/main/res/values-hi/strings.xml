@@ -401,4 +401,8 @@
     <string name="net_auto_toggle">🌐 नेटवर्क ऑटो-ऑन</string>
     <string name="net_auto_desc">गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश, BLACKMASK LOC/RING या SOS होते ही मोबाइल डेटा, Wi-Fi और लोकेशन खुद चालू हो जाएँगे, एयरोप्लेन मोड बंद हो जाएगा - चोर फोन ऑफलाइन नहीं रख पाएगा।</string>
     <string name="alert_route_desc">📤 चोर की फोटो और लोकेशन WhatsApp पर नीचे पहले से चुने एंटी-थेफ्ट / इमरजेंसी (SOS) नंबरों पर ही जाएँगी - नया नंबर नहीं चाहिए। नेट बंद हो तो पहले SMS जाएगा, नेट आते ही फोटो भेज देगा।</string>
+    <string name="alert_route_title">भेजने का रास्ता</string>
+    <string name="alert_route_both">दोनों</string>
+    <string name="alert_route_whatsapp">WhatsApp</string>
+    <string name="alert_route_sms">SMS</string>
 </resources>

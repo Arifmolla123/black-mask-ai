@@ -56,6 +56,22 @@ public final class AlertSender {
         return d;
     }
 
+    /** Sending route selector (v4.9.90): both / whatsapp / sms. */
+    public static String route(Context ctx) {
+        return ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+                .getString("alert_route", "both");
+    }
+    public static boolean whatsappAllowed(Context ctx) {
+        return !"sms".equals(route(ctx));
+    }
+    /** SMS goes unless route is WhatsApp-only AND WhatsApp can
+     * actually deliver right now (online + installed) - otherwise
+     * SMS is the fallback and must never be skipped. */
+    public static boolean smsAllowed(Context ctx) {
+        if (!"whatsapp".equals(route(ctx))) return true;
+        return !ThiefPhoto.isOnline(ctx) || !whatsappInstalled(ctx);
+    }
+
     public static boolean whatsappInstalled(Context ctx) {
         try {
             ctx.getPackageManager().getPackageInfo("com.whatsapp", 0);
@@ -66,6 +82,11 @@ public final class AlertSender {
     /** Queue a thief photo for WhatsApp delivery to selected number. */
     public static void enqueuePhoto(Context ctx, File photo, String caption) {
         try {
+            if (!whatsappAllowed(ctx)) {
+                diag(ctx.getApplicationContext(),
+                        "SMS route selected - photo stays in app, SMS alert sent");
+                return;
+            }
             Context app = ctx.getApplicationContext();
             app.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
                     .putString("alert_queue_photo", photo.getAbsolutePath())
@@ -170,7 +191,7 @@ public final class AlertSender {
         try {
             final Context app = ctx.getApplicationContext();
             java.util.List<String> rcpts = recipients(app);
-            if (rcpts.isEmpty() || !whatsappInstalled(app)
+            if (!whatsappAllowed(app) || rcpts.isEmpty() || !whatsappInstalled(app)
                     || !ThiefPhoto.isOnline(app)
                     || !BlackMaskAccessibilityService.isEnabled(app)) return;
             SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);

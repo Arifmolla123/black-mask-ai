@@ -363,6 +363,7 @@ public final class ThiefPhoto {
      * itself is never auto-sent; Arif shares it himself. */
     private static void sendAlertSms(Context app, String reason, long when, String loc) {
         try {
+            if (!AlertSender.smsAllowed(app)) return;
             SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
             String num = p.getString("antitheft_num", "");
             if (num.isEmpty()) return;

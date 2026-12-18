@@ -678,7 +678,8 @@ public class JarvisService extends Service {
                 if (to != null && !to.isEmpty()) {
                     CommandEngine.withFreshLocation(this, 15000, outcome -> {
                         String loc = CommandEngine.locationLink(this);
-                        boolean ok = CommandEngine.sendSmsReported(this, to,
+                        boolean ok = !AlertSender.smsAllowed(this)
+                                || CommandEngine.sendSmsReported(this, to,
                                 RingLocGuard.locSms(this, loc, outcome), "LOC");
                         RingLocGuard.record(this, "LOC", ok
                                 ? "reply SMS sent (" + outcome + ")"
