@@ -5764,6 +5764,14 @@ public class CommandEngine {
                     }
                 }
             }
+            // Labelled fact with মনে রাখো (v4.9.84): "মনে রাখো আমার
+            // নাম আরিফা" must save as নাম: আরিফা, not a loose note,
+            // so "আমার নাম কী?" recalls it directly after off/on.
+            if ((content.contains("আমার") || content.contains("my ")
+                    || content.contains("मेरा") || content.contains("मेरी"))
+                    && smartMemoryCapture(ctx, text, lang, reply)) {
+                return true;
+            }
             // Free-form note: "এটা মনে রাখো তো 2447" -> নোট ১: 2447.
             String noteKey = nextNoteKey(ctx, style == 3 ? 1 : style == 4 ? 2 : style);
             if (saveMemory(ctx, noteKey, content)) {
@@ -5798,11 +5806,35 @@ public class CommandEngine {
                 if (w.length() >= 3 && clean.contains(w)) labelMentioned = true;
             }
         }
-        boolean asks = clean.contains("মনে আছে") || clean.contains("মনে রেখেছো")
+        // "আমি কে?" / "who am i" asks the saved name (v4.9.84).
+        boolean whoAmI = clean.equals("আমি কে") || clean.startsWith("আমি কে ")
+                || clean.equals("who am i") || clean.contains("मैं कौन")
+                || clean.equals("ami ke") || clean.equals("main kaun hoon")
+                || clean.equals("main kaun hun");
+        boolean asks = whoAmI || clean.contains("মনে আছে") || clean.contains("মনে রেখেছো")
                 || clean.contains("याद है") || clean.contains("mone ache")
                 || clean.contains("yaad hai") || clean.contains("do you remember")
                 || (questionWord && (possessive || labelMentioned));
         if (asks) {
+            if (whoAmI) {
+                String name = recallMemory(ctx, "নাম");
+                if (name == null) name = recallMemory(ctx, "name");
+                if (name == null) name = recallMemory(ctx, "नाम");
+                int st = detectLang(text);
+                if (st == 0) st = lang;
+                if (name != null) {
+                    diagMemory(ctx, "recall ✓ নাম: " + name);
+                    reply.say(loc(st, "You are " + name + ".",
+                            "তুমি " + name + "।", "तुम " + name + " हो।"));
+                } else {
+                    diagMemory(ctx, "recall: নাম not saved yet");
+                    reply.say(loc(st,
+                            "You have not told me your name yet. Say: remember my name is ...",
+                            "তুমি এখনো তোমার নাম বলোনি। বলো: মনে রাখো আমার নাম ...",
+                            "तुमने अभी अपना नाम नहीं बताया। बोलो: याद रखो मेरा नाम ..."));
+                }
+                return true;
+            }
             String bestKey = null;
             String bestValue = null;
             int bestScore = 0;
@@ -5830,7 +5862,12 @@ public class CommandEngine {
                             bestValue + " is on " + bestKey + ".",
                             bestValue + " — " + bestKey + "।",
                             bestValue + " — " + bestKey + "।"));
+                } else if ((bestKey.equals("নাম") || bestKey.equals("ফোন")
+                        || bestKey.equals("মোবাইল")) && replyStyle == 1) {
+                    diagMemory(ctx, "recall ✓ " + bestKey + ": " + bestValue);
+                    reply.say("তোমার " + bestKey + " " + bestValue + "।");
                 } else {
+                    diagMemory(ctx, "recall ✓ " + bestKey + ": " + bestValue);
                     reply.say(loc(replyStyle,
                             bestKey + " is " + bestValue + ".",
                             bestKey + " হলো " + bestValue + "।",
@@ -5866,6 +5903,33 @@ public class CommandEngine {
                     }
                 }).start();
                 return true;
+            }
+            // Known personal label asked but never saved (v4.9.84):
+            // say so plainly instead of falling through to AI chat
+            // which would guess. কোথায় excluded - that is find-phone.
+            String[] knownLabels = {"নাম", "ফোন", "মোবাইল", "জন্মদিন",
+                    "ঠিকানা", "বয়স", "name", "phone", "mobile",
+                    "birthday", "address", "नाम", "फोन"};
+            boolean whatAsk = clean.contains("কী") || clean.contains("কি")
+                    || clean.contains("কত") || clean.contains("বলো")
+                    || clean.contains("what") || clean.contains("क्या");
+            if (possessive && whatAsk && !clean.contains("কোথায়")
+                    && !clean.contains("where")) {
+                for (String kl : knownLabels) {
+                    if (clean.contains(kl)) {
+                        int st = detectLang(text);
+                        if (st == 0) st = lang;
+                        diagMemory(ctx, "recall: " + kl + " not saved yet");
+                        reply.say(loc(st,
+                                "That is not saved in my memory yet. Tell me once: remember my "
+                                        + kl + " is ... and I will keep it even after the app is off and on.",
+                                "এটা এখনো আমার মেমোরিতে সেভ হয়নি। একবার বলো: মনে রাখো আমার "
+                                        + kl + " ... তাহলে অ্যাপ অফ করে অন করলেও মনে থাকবে।",
+                                "यह अभी मेरी याद में सेव नहीं है। एक बार बोलो: याद रखो मेरा "
+                                        + kl + " ... तो ऐप बंद करके चालू करने पर भी याद रहेगा।"));
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -6078,12 +6142,19 @@ public class CommandEngine {
         }
         if (isQuestion) return false;
 
-        // Labelled personal fact, local patterns.
+        // Labelled personal fact, local patterns. v4.9.84: নাম/ফোন
+        // were missing, so "আমার নাম আরিফা" / "আমার ফোন Vivo" never
+        // saved at all - Live only acknowledged from session context
+        // and after app off/on the name was gone (Arif's report).
+        // Longer labels first so ফোন নম্বর wins over ফোন/নম্বর.
         String[] labelWords = {"পাসওয়ার্ড", "অ্যাকাউন্ট নম্বর", "কার্ড নম্বর",
-                "নম্বর", "জন্মদিন", "ঠিকানা", "বয়স", "ইমেল", "পিন",
-                "গ্রাম", "শহর", "পছন্দ", "password", "account number",
-                "card number", "number", "birthday", "address", "pin",
-                "age", "email", "नंबर", "जन्मदिन", "पता", "उम्र"};
+                "ফোন নম্বর", "মোবাইল নম্বর", "নম্বর", "জন্মদিন", "ঠিকানা",
+                "বয়স", "ইমেল", "পিন", "গ্রাম", "শহর", "পছন্দ", "নাম",
+                "ফোন", "মোবাইল", "password", "account number",
+                "card number", "phone number", "mobile number", "number",
+                "birthday", "address", "pin", "age", "email", "name",
+                "phone", "mobile", "नंबर", "जन्मदिन", "पता", "उम्र",
+                "नाम", "फोन", "मोबाइल"};
         String label = null, value = null;
         // আমার/নতুন ... <label> (হলো/is/=) <value>; রহিমের <label> <value>
         for (String lw : labelWords) {
@@ -6091,12 +6162,32 @@ public class CommandEngine {
             if (at < 0) continue;
             String before = work.substring(0, at).trim();
             String after = work.substring(at + lw.length()).trim();
-            after = after.replaceFirst("^(হলো|হচ্ছে|is|=|:)\\s*", "").trim();
+            // "আমার নাম কিন্তু আরিফা" / "আমার ফোনটা Vivo" - strip the
+            // filler between label and value.
+            for (int i = 0; i < 3; i++) {
+                String stripped = after.replaceFirst(
+                        "^(কিন্তু|হলো|হচ্ছে|টা|টি|is|=|:|है)\\s*", "").trim();
+                if (stripped.equals(after)) break;
+                after = stripped;
+            }
             boolean possessive = before.contains("আমার") || before.contains("এর")
-                    || before.endsWith("ের") || before.contains("ের ")
+                    || before.endsWith("ের") || before.endsWith("ার")
+                    || before.contains("ের ") || before.contains("ার ")
                     || before.contains("my") || before.contains("मेरा")
                     || before.contains("मेरी") || before.contains("নতুন");
-            if (possessive && after.length() >= 2) {
+            // Name/phone values are short; a long tail is a sentence
+            // about the thing ("আমার ফোন হারিয়ে গেছে"), not a fact.
+            boolean shortLabel = lw.equals("নাম") || lw.equals("ফোন")
+                    || lw.equals("মোবাইল") || lw.equals("name")
+                    || lw.equals("phone") || lw.equals("mobile")
+                    || lw.equals("नाम") || lw.equals("फोन")
+                    || lw.equals("मोबाइल");
+            boolean badValue = after.contains("হারিয়ে") || after.contains("নষ্ট")
+                    || after.contains("ভেঙে") || after.contains("চলছে না")
+                    || after.contains("বন্ধ") || after.contains("বলো")
+                    || after.contains("কী") || after.contains("কোথায়");
+            if (possessive && after.length() >= 2 && !badValue
+                    && (!shortLabel || after.split(" ").length <= 4)) {
                 String owner = before.replace("আমার", " ").replace("নতুন", " ")
                         .replace("my", " ").replaceAll(" +", " ").trim();
                 label = (owner.isEmpty() ? lw : owner + " " + lw).trim();
@@ -6114,6 +6205,16 @@ public class CommandEngine {
             label = stripMemoryKey(label);
             boolean existed = recallMemory(ctx, label) != null;
             if (saveMemory(ctx, label, value)) {
+                diagMemory(ctx, "saved ✓ " + label + ": " + value
+                        + " (commit+read-back, survives off/on)");
+                // Natural read-back for his own name/phone (v4.9.84):
+                // "মনে রেখে দিলাম: তোমার নাম আরিফা।"
+                if ((label.equals("নাম") || label.equals("ফোন")
+                        || label.equals("মোবাইল")) && style == 1) {
+                    reply.say("মনে রেখে দিলাম: তোমার " + label + " " + value
+                            + "। অ্যাপ বন্ধ করে আবার চালু করলেও মনে থাকবে।");
+                    return true;
+                }
                 reply.say(locStyle(style,
                         (existed ? "Updated: " : "Remembered: ") + label + " " + value + ".",
                         (existed ? "আগেরটা বদলে নতুনটা মনে রাখলাম: " : "মনে রাখলাম: ")
@@ -6318,6 +6419,12 @@ public class CommandEngine {
 
     /** Visible diagnostic: Chat line + Tools page line, so a
      *  failure is never silent again. */
+    /** Visible memory diagnostic in Chat (v4.9.84), so a fact save
+     * or recall is provable, never a silent verbal claim. */
+    static void diagMemory(Context ctx, String msg) {
+        JarvisService.logLine(ctx, "BLACK MASK", "🧠 Memory check: " + msg);
+    }
+
     static void diagReminder(Context ctx, String msg) {
         String stamp = new SimpleDateFormat("HH:mm", Locale.ENGLISH)
                 .format(new Date());
