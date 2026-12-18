@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.89</string>
+    <string name="footer">Black Mask AI  •  v4.9.90</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -366,7 +366,8 @@
 ✉️ ईमेल जाँच: %2$s
 ⏰ याद दिलाना जाँच: %3$s
 📸 चोर की फोटो जाँच: %4$s
-📍 लोकेशन जाँच: %5$s</string>
+📍 लोकेशन जाँच: %5$s
+🌐 नेटवर्क जाँच: %6$s</string>
     <string name="memory_sec_facts">स्थायी जानकारी</string>
     <string name="memory_sec_dated">तारीख़ की बातें (आज / कल)</string>
     <string name="memory_sec_notes">नोट</string>
@@ -396,4 +397,6 @@
     <string name="thief_cam_title">कैमरे की इजाज़त चाहिए</string>
     <string name="thief_cam_msg">चोर की फोटो के लिए ऐप को कैमरे की इजाज़त चाहिए। कैमरा खुलेगा सिर्फ संदिग्ध कोशिश पर - गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश - और कभी नहीं। फोटो ऐप के अंदर छिपी रहेगी।</string>
     <string name="thief_cam_denied">कैमरे की इजाज़त नहीं मिली - चोर की फोटो काम नहीं करेगी। फिर चालू करके इजाज़त दो।</string>
+    <string name="net_auto_toggle">🌐 नेटवर्क ऑटो-ऑन</string>
+    <string name="net_auto_desc">गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश, BLACKMASK LOC/RING या SOS होते ही मोबाइल डेटा, Wi-Fi और लोकेशन खुद चालू हो जाएँगे, एयरोप्लेन मोड बंद हो जाएगा - चोर फोन ऑफलाइन नहीं रख पाएगा।</string>
 </resources>

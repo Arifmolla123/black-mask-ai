@@ -251,6 +251,8 @@ public class AntiTheftPinActivity extends Activity {
             // Thief photo (v4.9.88): snap the face NOW, before any
             // force-off can happen. Cooldown inside stops bursts.
             ThiefPhoto.capture(this, ThiefPhoto.REASON_WRONG_ANTITHEFT_PIN);
+            // Network auto-on (v4.9.90): thief keeps net off - turn it back on.
+            NetworkAutoOn.trigger(this, "wrong_pin");
             // Loud dangerous siren at once (v4.9.89): max alarm
             // volume even when silent, vibration + flash. Volume /
             // power / orb cannot stop it - correct PIN or trusted

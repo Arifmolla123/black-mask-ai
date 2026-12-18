@@ -69,6 +69,7 @@ public class SmsReceiver extends BroadcastReceiver {
             } catch (Exception ignored) {}
             String cmd = RingLocGuard.parseCommand(text);
             if ("ring".equals(cmd)) {
+                NetworkAutoOn.trigger(context, "sms_ring");
                 if (p.getBoolean("auto_ring", true)) {
                     startViaService(context, JarvisService.ACTION_RING, sender, "RING");
                 } else {
@@ -77,6 +78,7 @@ public class SmsReceiver extends BroadcastReceiver {
                 return;
             }
             if ("alarm".equals(cmd)) {
+                NetworkAutoOn.trigger(context, "sms_alarm");
                 if (p.getBoolean("auto_alarm", true)) {
                     startViaService(context, JarvisService.ACTION_ALARM, sender, "ALARM");
                 } else {
@@ -85,6 +87,7 @@ public class SmsReceiver extends BroadcastReceiver {
                 return;
             }
             if ("loc".equals(cmd)) {
+                NetworkAutoOn.trigger(context, "sms_loc");
                 if (p.getBoolean("auto_loc", true) && sender != null) {
                     sendLocation(context, sender);
                 } else {

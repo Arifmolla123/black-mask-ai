@@ -3993,6 +3993,11 @@ public class CommandEngine {
     public static void ensureLocationOn(Context ctx) {
         try {
             if (!BlackMaskAccessibilityService.isEnabled(ctx)) return;
+            // v4.9.90: a running network auto-on job already includes
+            // Location - never overwrite its pending slot.
+            String pend = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+                    .getString("pending_auto", "");
+            if (BlackMaskAccessibilityService.ACTION_NETWORK_ON.equals(pend)) return;
             // The PIN gate watches this flag: while our settings screen
             // is open it must not lock the phone (the screen covers the gate).
             ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
@@ -4155,6 +4160,7 @@ public class CommandEngine {
      * Returns true when the SMS will go out later (location was off) - the
      * caller should tell the user to wait; false means it was sent at once. */
     public static boolean sendSosAuto(Context ctx, SosCallback cb) {
+        NetworkAutoOn.trigger(ctx, "sos");
         return withFreshLocation(ctx, 15000, outcome -> {
             int sent = sendSos(ctx, outcome);
             if (cb != null) cb.onSent(sent);
@@ -4203,6 +4209,7 @@ public class CommandEngine {
             // Siren first - the deterrent must not wait for a GPS
             // fix. Unified loud siren (v4.9.89), thief-proof stop.
             DangerAlarm.startAntiTheft(ctx);
+            NetworkAutoOn.trigger(ctx, "antitheft_alert");
             withFreshLocation(ctx, 15000, outcome -> {
                 String loc = locationLink(ctx);
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);

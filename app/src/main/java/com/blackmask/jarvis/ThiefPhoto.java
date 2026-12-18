@@ -417,6 +417,22 @@ public final class ThiefPhoto {
             }
             if (!isOnline(app)) return;
             p.edit().putBoolean("thief_pending_notify", false).apply();
+            // Net is back (v4.9.90): tell the trusted number by SMS.
+            // The photo itself stays in the app - never auto-sent.
+            try {
+                String num = p.getString("antitheft_num", "");
+                if (!num.isEmpty()) {
+                    String loc = "";
+                    try { loc = CommandEngine.locationLink(app); } catch (Exception ignored) {}
+                    String msg = RingLocGuard.t(app,
+                            "Black Mask AI: net is on again, thief photo is waiting in the app.",
+                            "Black Mask AI: নেট চালু হয়েছে, চোরের ছবি অ্যাপে আছে।",
+                            "Black Mask AI: नेट चालू हो गया है, चोर की फोटो ऐप में है।")
+                            + (loc == null || loc.isEmpty() ? ""
+                                    : RingLocGuard.locationLine(app, loc));
+                    CommandEngine.sendSmsReported(app, num, msg, "THIEFNET");
+                }
+            } catch (Exception ignored) {}
             NotificationManager nm = (NotificationManager)
                     app.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;

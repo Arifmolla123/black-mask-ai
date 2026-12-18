@@ -53,6 +53,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     // message; it never taps Send.
     public static final String ACTION_DOCTOR_SEARCH = "doctor_search"; // v4.9.78
     public static final String ACTION_DOCTOR_NAV = "doctor_nav"; // v4.9.86
+    public static final String ACTION_NETWORK_ON = "network_on"; // v4.9.90
     public static final String ACTION_YT_PLAY = "yt_play";
     public static final String ACTION_WA_DRAFT = "wa_draft";
 
@@ -84,6 +85,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             // Thief photo (v4.9.88): force-restart combo held - snap
             // now, the restart may kill the app seconds later.
             ThiefPhoto.capture(this, ThiefPhoto.REASON_VOLUME_HOLD);
+            // Network auto-on (v4.9.90): two-button combo = radios back on.
+            NetworkAutoOn.trigger(this, "volume_hold");
             if (!p.getString("antitheft_num", "").isEmpty()) {
                 CommandEngine.sendAntiTheftAlert(this, "VOL");
             }
@@ -144,6 +147,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     }
                     clearPending();
                 }
+            } else if (ACTION_NETWORK_ON.equals(pending)) {
+                handleNetworkJob(root);
             } else if (ACTION_LOCATION_ON.equals(pending) || ACTION_LOCATION_OFF.equals(pending)) {
                 handleLocationJob(root, ACTION_LOCATION_ON.equals(pending));
             } else if (pending.startsWith(ACTION_SETTINGS_SWITCH + ":")) {
@@ -332,6 +337,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             // Thief photo (v4.9.88): power menu while armed = snap
             // the face immediately, before he can switch off.
             ThiefPhoto.capture(this, ThiefPhoto.REASON_POWER_MENU);
+            NetworkAutoOn.trigger(this, "power_menu");
             // Close the menu, then ask for the PIN.
             performGlobalAction(GLOBAL_ACTION_BACK);
             Intent gate = new Intent(this, AntiTheftPinActivity.class);
@@ -847,11 +853,17 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             instance.locRoute = "settings"; instance.locQsSwiped = false;
             instance.locRelaunched = false; instance.locDialogTaps = 0;
             instance.locSearchStep = 0;
+            instance.netStart = 0; instance.netSince = 0; instance.netBusyUntil = 0;
+            instance.netPhase = 0; instance.netSeq = 0; instance.netDone = false;
+            instance.netQsSwiped = false; instance.netSeqOpened = false;
+            java.util.Arrays.fill(instance.netQsTried, false);
+            java.util.Arrays.fill(instance.netRoute, "");
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
                     || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)
                     || action.startsWith(ACTION_DOCTOR_SEARCH + ":")
-                    || ACTION_DOCTOR_NAV.equals(action)) {
+                    || ACTION_DOCTOR_NAV.equals(action)
+                    || ACTION_NETWORK_ON.equals(action)) {
                 instance.scheduleStepTimer();
             }
         }
@@ -863,7 +875,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // Doctor navigation scroll-searches and may tap through
         // 3 levels plus a toggle - give it 60s, others 25s.
         staticHandler.postDelayed(pendingClearTask,
-                ACTION_DOCTOR_NAV.equals(action) ? 60000
+                ACTION_DOCTOR_NAV.equals(action) || ACTION_NETWORK_ON.equals(action) ? 60000
                 : (ACTION_LOCATION_ON.equals(action)
                         || ACTION_LOCATION_OFF.equals(action)) ? 45000
                 : 25000);
@@ -919,6 +931,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                             handleYtPlay(null, root, p.substring(ACTION_YT_PLAY.length() + 1));
                         } else if (p.startsWith(ACTION_WA_DRAFT + ":")) {
                             handleWaDraft(null, root, p.substring(ACTION_WA_DRAFT.length() + 1));
+                        } else if (ACTION_NETWORK_ON.equals(p)) {
+                            handleNetworkJob(root);
                         } else if (ACTION_LOCATION_ON.equals(p) || ACTION_LOCATION_OFF.equals(p)) {
                             // v4.9.71: poll too - a static Settings page
                             // may fire no accessibility event, and the
@@ -1690,6 +1704,193 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             return false;
         }
         return false; // step 3: switch code above handles it
+    }
+
+
+    // ---------- network auto-on (v4.9.90) ----------
+    // Suspicious trigger (wrong PIN / power menu / volume hold /
+    // LOC / RING / SOS): turn aeroplane OFF, data + Wi-Fi +
+    // Location ON by auto-tap, so the thief cannot keep the phone
+    // offline. QS tiles first, Settings switches as fallback,
+    // real radio state verified after every tap, ~50s bound.
+    private static final String[] NET_AIRPLANE_LABELS = {
+            "airplane mode", "aeroplane mode", "flight mode",
+            "বিমান মোড", "এরোপ্লেন মোড", "ফ্লাইট মোড",
+            "हवाई जहाज मोड", "फ्लाइट मोड", "एयरप्लेन मोड"};
+    private static final String[] NET_DATA_LABELS = {
+            "mobile data", "cellular data", "data connection",
+            "মোবাইল ডেটা", "ডেটা সংযোগ", "मोबाइल डेटा", "डेटा कनेक्शन",
+            "internet", "ইন্টারনেট", "इंटरनेट"};
+    private static final String[] NET_WIFI_LABELS = {
+            "wi-fi", "wifi", "ওয়াইফাই", "ওয়াই-ফাই", "वाई-फाई", "वाईफाई"};
+    private long netStart = 0, netSince = 0, netBusyUntil = 0;
+    private int netPhase = 0, netSeq = 0;
+    private boolean netDone = false, netQsSwiped = false, netSeqOpened = false;
+    private final boolean[] netQsTried = new boolean[4];
+    private final String[] netRoute = {"", "", "", ""};
+    private String netLastLabel = "";
+
+    private boolean netNeeds(int r) {
+        switch (r) {
+            case 0: return NetworkAutoOn.isAirplaneOn(this);
+            case 1: return !NetworkAutoOn.isDataOn(this);
+            case 2: return !NetworkAutoOn.isWifiOn(this);
+            default: return !isLocationOnNow();
+        }
+    }
+    private String[] netLabels(int r) {
+        switch (r) {
+            case 0: return NET_AIRPLANE_LABELS;
+            case 1: return NET_DATA_LABELS;
+            case 2: return NET_WIFI_LABELS;
+            default: return LOCATION_LABELS;
+        }
+    }
+    private AccessibilityNodeInfo findRowLabel(AccessibilityNodeInfo root, String[] labels) {
+        for (String label : labels) {
+            AccessibilityNodeInfo row = findClickableWithSubtreeText(root, label, 0f);
+            if (row != null) { netLastLabel = label; return row; }
+        }
+        return null;
+    }
+
+    private void handleNetworkJob(AccessibilityNodeInfo root) {
+        long now = SystemClock.uptimeMillis();
+        if (netStart == 0) {
+            netStart = now; netSince = now;
+            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+            netBusyUntil = now + 1500;
+            handler.postDelayed(() -> netBusyUntil = 0, 1500);
+            return;
+        }
+        if (netDone) return;
+        if (!netNeeds(0) && !netNeeds(1) && !netNeeds(2) && !netNeeds(3)) {
+            finishNet(false); return;
+        }
+        if (now - netStart > 50000) { finishNet(netNeeds(3)); return; }
+        if (now < netBusyUntil) return;
+
+        if (netPhase == 0) {
+            // Quick-settings tiles, aeroplane first (it blocks the rest).
+            for (int r = 0; r < 4; r++) {
+                if (!netNeeds(r) || netQsTried[r]) continue;
+                AccessibilityNodeInfo tile = findRowLabel(root, netLabels(r));
+                if (tile == null) continue;
+                final int radio = r;
+                // "Internet" tile only opens the panel with the real
+                // switches - don't mark data tried for that tap.
+                boolean panelOnly = radio == 1 && (netLastLabel.equals("internet")
+                        || netLastLabel.equals("ইন্টারনেট") || netLastLabel.equals("इंटरनेट"));
+                if (!panelOnly) netQsTried[r] = true;
+                Rect rect = new Rect(); tile.getBoundsInScreen(rect);
+                netBusyUntil = now + 2000;
+                tapAt(rect.centerX(), rect.centerY());
+                handler.postDelayed(() -> {
+                    netBusyUntil = 0;
+                    if (!netNeeds(radio)) netRoute[radio] = "quick-settings tile";
+                }, 1800);
+                return;
+            }
+            boolean anyLeft = false;
+            for (int r = 0; r < 4; r++) if (netNeeds(r) && !netQsTried[r]) anyLeft = true;
+            if (anyLeft && !netQsSwiped && now - netSince > 3000) {
+                netQsSwiped = true;
+                float w = getResources().getDisplayMetrics().widthPixels;
+                float h = getResources().getDisplayMetrics().heightPixels;
+                Path path = new Path();
+                path.moveTo(w * 0.85f, h * 0.35f);
+                path.lineTo(w * 0.15f, h * 0.35f);
+                GestureDescription.Builder gb = new GestureDescription.Builder();
+                gb.addStroke(new GestureDescription.StrokeDescription(path, 0, 300));
+                dispatchGesture(gb.build(), null, null);
+                netBusyUntil = now + 1200;
+                handler.postDelayed(() -> netBusyUntil = 0, 1200);
+                return;
+            }
+            if (now - netSince > 9000) {
+                netPhase = 1; netSeq = 0; netSeqOpened = false;
+                netSince = now;
+                performGlobalAction(GLOBAL_ACTION_BACK); // close QS
+                netBusyUntil = now + 1000;
+                handler.postDelayed(() -> netBusyUntil = 0, 1000);
+            }
+            return;
+        }
+
+        if (netPhase == 1) {
+            // Settings-switch fallback, one radio at a time.
+            while (netSeq < 3 && !netNeeds(netSeq)) netSeq++;
+            if (netSeq >= 3) { finishNet(netNeeds(3)); return; }
+            final int radio = netSeq;
+            if (!netSeqOpened) {
+                netSeqOpened = true; netSince = now;
+                try {
+                    String action = radio == 2
+                            ? android.provider.Settings.ACTION_WIFI_SETTINGS
+                            : radio == 1
+                            ? android.provider.Settings.ACTION_DATA_ROAMING_SETTINGS
+                            : android.provider.Settings.ACTION_WIRELESS_SETTINGS;
+                    Intent i = new Intent(action);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+                netBusyUntil = now + 1800;
+                handler.postDelayed(() -> netBusyUntil = 0, 1800);
+                return;
+            }
+            AccessibilityNodeInfo sw = findSwitchNearAny(root, netLabels(radio));
+            if (sw != null) {
+                Rect rect = new Rect(); sw.getBoundsInScreen(rect);
+                boolean wantOn = radio != 0;
+                if (sw.isCheckable() && sw.isChecked() != wantOn) {
+                    sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else {
+                    tapAt(rect.centerX(), rect.centerY());
+                }
+                netBusyUntil = now + 2200;
+                handler.postDelayed(() -> {
+                    netBusyUntil = 0;
+                    if (!netNeeds(radio)) netRoute[radio] = "settings switch";
+                    netSeq++; netSeqOpened = false; netSince = SystemClock.uptimeMillis();
+                }, 2000);
+                return;
+            }
+            if (now - netSince > 7000) {
+                netSeq++; netSeqOpened = false; netSince = now;
+            }
+        }
+    }
+
+    private void finishNet(boolean chainLocation) {
+        if (netDone) return;
+        netDone = true;
+        getSharedPreferences("jarvis", MODE_PRIVATE).edit()
+                .remove("net_job_until").apply();
+        String[] names = {"aeroplane off", "data on", "wifi on", "location on"};
+        StringBuilder sb = new StringBuilder();
+        for (int r = 0; r < 4; r++) {
+            if (r > 0) sb.append(", ");
+            sb.append(names[r]).append(netNeeds(r) ? " FAILED" : " ✓");
+            if (!netRoute[r].isEmpty()) sb.append(" (").append(netRoute[r]).append(")");
+        }
+        NetworkAutoOn.diag(this, sb.toString());
+        boolean locked = false;
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager)
+                    getSystemService(Context.KEYGUARD_SERVICE);
+            locked = km != null && km.isKeyguardLocked();
+        } catch (Exception ignored) {}
+        if (chainLocation && netNeeds(3) && !locked) {
+            // Hand Location to the proven location job (v4.9.89).
+            setPendingAction(this, ACTION_LOCATION_ON);
+            launchLocationSettings(this);
+        } else {
+            clearPending();
+            performGlobalAction(GLOBAL_ACTION_BACK);
+        }
+        // Net may already be back: pending thief photo reminder +
+        // trusted SMS go out now (once, inside ThiefPhoto).
+        handler.postDelayed(() -> ThiefPhoto.checkNetReminder(this), 3000);
     }
 
     private void clearLocPanelFlag() {

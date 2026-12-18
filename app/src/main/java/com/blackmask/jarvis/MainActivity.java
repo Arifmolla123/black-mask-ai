@@ -422,6 +422,14 @@ public class MainActivity extends Activity {
                         .show();
             }
         });
+        // Network auto-on (v4.9.90): suspicious try = data/Wi-Fi/
+        // Location back on by auto-tap, aeroplane off.
+        CheckBox netAutoCheck = findViewById(R.id.netAutoCheck);
+        if (netAutoCheck != null) {
+            netAutoCheck.setChecked(prefs.getBoolean("net_auto_on", true));
+            netAutoCheck.setOnCheckedChangeListener((v, on) ->
+                    prefs.edit().putBoolean("net_auto_on", on).apply());
+        }
         Button thiefPhotoBtn = findViewById(R.id.thiefPhotoBtn);
         thiefPhotoBtn.setOnClickListener(v -> {
             try { startActivity(new Intent(this, ThiefPhotoActivity.class)); }
@@ -893,8 +901,9 @@ public class MainActivity extends Activity {
         String reminder = cp.getString("diag_last_reminder", "");
         String thief = cp.getString("diag_last_thief", "");
         String loc = cp.getString("diag_last_location", "");
+        String net = cp.getString("diag_last_network", "");
         if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()
-                && thief.isEmpty() && loc.isEmpty()) {
+                && thief.isEmpty() && loc.isEmpty() && net.isEmpty()) {
             tv.setText(R.string.tools_diag_none);
         } else {
             tv.setText(getString(R.string.tools_diag_label,
@@ -902,7 +911,8 @@ public class MainActivity extends Activity {
                     email.isEmpty() ? "-" : email,
                     reminder.isEmpty() ? "-" : reminder,
                     thief.isEmpty() ? "-" : thief,
-                    loc.isEmpty() ? "-" : loc));
+                    loc.isEmpty() ? "-" : loc,
+                    net.isEmpty() ? "-" : net));
         }
     }
 
