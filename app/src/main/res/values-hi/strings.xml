@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.87</string>
+    <string name="footer">Black Mask AI  •  v4.9.88</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -364,7 +364,8 @@
     <string name="tools_diag_none">🎵 गाना / ✉️ ईमेल / ⏰ याद दिलाना जाँच: अभी कुछ नहीं आज़माया। बोलो "कौन सा गाना बज रहा है", "Jio कंपनी को ईमेल भेजो" या "2 मिनट बाद याद दिला देना"।</string>
     <string name="tools_diag_label">🎵 गाना जाँच: %1$s
 ✉️ ईमेल जाँच: %2$s
-⏰ याद दिलाना जाँच: %3$s</string>
+⏰ याद दिलाना जाँच: %3$s
+📸 चोर की फोटो जाँच: %4$s</string>
     <string name="memory_sec_facts">स्थायी जानकारी</string>
     <string name="memory_sec_dated">तारीख़ की बातें (आज / कल)</string>
     <string name="memory_sec_notes">नोट</string>
@@ -377,4 +378,21 @@
     <string name="memory_save">सेव करो</string>
     <string name="memory_delete_one">यह याद मिटा दूँ?</string>
     <string name="memory_delete">मिटा दो</string>
+    <string name="thief_toggle">📸 चोर की फोटो</string>
+    <string name="thief_toggle_desc">गलत PIN, पावर मेनू या ज़बरदस्ती बंद की कोशिश होते ही सामने का कैमरा तुरंत चुपके से फोटो लेगा, फोन बंद होने से पहले। फोटो ऐप के अंदर छिपी रहेगी, भरोसे वाले नंबर पर SMS जाएगा। खुद कहीं नहीं भेजेगा।</string>
+    <string name="thief_view_btn">चोर की फोटो देखो</string>
+    <string name="thief_title">📸 चोर की फोटो</string>
+    <string name="thief_desc">संदिग्ध कोशिश पर ली गई फोटो। फोटो दबाओ तो बड़ी दिखेगी। शेयर करोगे तो सिर्फ वहीं जाएगी जहाँ तुम चाहो।</string>
+    <string name="thief_none">अभी कोई चोर की फोटो नहीं है। अच्छा है - किसी ने कोशिश नहीं की।</string>
+    <string name="thief_count">%1$d चोर की फोटो</string>
+    <string name="thief_share">शेयर करो</string>
+    <string name="thief_share_failed">यह फोटो शेयर नहीं हो पाई।</string>
+    <string name="thief_delete">मिटा दो</string>
+    <string name="thief_delete_all">सभी फोटो मिटा दो</string>
+    <string name="thief_delete_confirm">मिटा दोगे? वापस नहीं आएगी।</string>
+    <string name="thief_pin_hint">ऐप लॉक PIN</string>
+    <string name="thief_pin_msg">चोर की फोटो देखने के लिए अपना ऐप लॉक PIN दो।</string>
+    <string name="thief_cam_title">कैमरे की इजाज़त चाहिए</string>
+    <string name="thief_cam_msg">चोर की फोटो के लिए ऐप को कैमरे की इजाज़त चाहिए। कैमरा खुलेगा सिर्फ संदिग्ध कोशिश पर - गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश - और कभी नहीं। फोटो ऐप के अंदर छिपी रहेगी।</string>
+    <string name="thief_cam_denied">कैमरे की इजाज़त नहीं मिली - चोर की फोटो काम नहीं करेगी। फिर चालू करके इजाज़त दो।</string>
 </resources>

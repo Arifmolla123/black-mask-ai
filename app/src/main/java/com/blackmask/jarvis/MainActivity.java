@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
     private static final int REQ_THEFT = 105;
     private static final int REQ_SMS_SCHEDULE = 104;
     private static final int REQ_LIVE_AUDIO = 106;
+    private static final int REQ_THIEF_CAM = 107;
     private static final String KEY_API = "gemini_key";
     private static final String KEY_HISTORY = "chat_history";
     private static final String[] MODELS = {"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"};
@@ -373,6 +374,21 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("antitheft_on", on).apply();
             if (on) ensureBatteryExempt();
             refreshAntiTheftLabels();
+            // Thief photo is on by default - if anti-theft just armed
+            // and camera permission is missing, explain + ask now, or
+            // the first suspicious try would fail silently.
+            if (on && prefs.getBoolean("thief_photo_on", true)
+                    && !ThiefPhoto.hasCameraPermission(this)) {
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.thief_cam_title)
+                        .setMessage(R.string.thief_cam_msg)
+                        .setPositiveButton(android.R.string.ok, (d, w) ->
+                                requestPermissions(
+                                        new String[]{Manifest.permission.CAMERA},
+                                        REQ_THIEF_CAM))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            }
         });
         Button pinBtn = findViewById(R.id.antitheftPinBtn);
         pinBtn.setOnClickListener(v -> showPinDialog());
@@ -383,6 +399,34 @@ public class MainActivity extends Activity {
         });
         setupSosPicker(R.id.antitheftPick, REQ_THEFT);
         refreshAntiTheftLabels();
+
+        // Thief photo (v4.9.88): on by default with anti-theft; turning
+        // it on without camera permission explains first (in his
+        // language), then asks. Photo only on suspicious tries.
+        CheckBox thiefPhotoCheck = findViewById(R.id.thiefPhotoCheck);
+        thiefPhotoCheck.setChecked(prefs.getBoolean("thief_photo_on", true));
+        thiefPhotoCheck.setOnCheckedChangeListener((v, on) -> {
+            prefs.edit().putBoolean("thief_photo_on", on).apply();
+            if (on && !ThiefPhoto.hasCameraPermission(this)) {
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.thief_cam_title)
+                        .setMessage(R.string.thief_cam_msg)
+                        .setPositiveButton(android.R.string.ok, (d, w) ->
+                                requestPermissions(
+                                        new String[]{Manifest.permission.CAMERA},
+                                        REQ_THIEF_CAM))
+                        .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                            prefs.edit().putBoolean("thief_photo_on", false).apply();
+                            thiefPhotoCheck.setChecked(false);
+                        })
+                        .show();
+            }
+        });
+        Button thiefPhotoBtn = findViewById(R.id.thiefPhotoBtn);
+        thiefPhotoBtn.setOnClickListener(v -> {
+            try { startActivity(new Intent(this, ThiefPhotoActivity.class)); }
+            catch (Exception ignored) {}
+        });
         // No secure screen lock? The lock screen is only a swipe screen
         // then, and a thief can dismiss it - send the user to set one.
         Button lockBtn = findViewById(R.id.antitheftLockBtn);
@@ -847,13 +891,16 @@ public class MainActivity extends Activity {
         String song = cp.getString("diag_last_song", "");
         String email = cp.getString("diag_last_email", "");
         String reminder = cp.getString("diag_last_reminder", "");
-        if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()) {
+        String thief = cp.getString("diag_last_thief", "");
+        if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()
+                && thief.isEmpty()) {
             tv.setText(R.string.tools_diag_none);
         } else {
             tv.setText(getString(R.string.tools_diag_label,
                     song.isEmpty() ? "-" : song,
                     email.isEmpty() ? "-" : email,
-                    reminder.isEmpty() ? "-" : reminder));
+                    reminder.isEmpty() ? "-" : reminder,
+                    thief.isEmpty() ? "-" : thief));
         }
     }
 
@@ -863,6 +910,7 @@ public class MainActivity extends Activity {
         // Strong brain (v4.9.74): guardian check + habit offer
         // spoken when the app opens (each at most once per level /
         // day inside BrainStrong, so resuming never nags).
+        ThiefPhoto.checkNetReminder(this);
         BrainStrong.checkGuardian(this);
         BrainStrong.checkHabitOffer(this, true);
         refreshSongEmailStatus();
@@ -1290,6 +1338,17 @@ public class MainActivity extends Activity {
                 if (liveTalkBtn != null) liveTalkBtn.setText(R.string.live_stop);
             } else {
                 Toast.makeText(this, getString(R.string.live_no_mic), Toast.LENGTH_LONG).show();
+            }
+        }
+        if (requestCode == REQ_THIEF_CAM) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (!granted) {
+                prefs.edit().putBoolean("thief_photo_on", false).apply();
+                CheckBox c = findViewById(R.id.thiefPhotoCheck);
+                if (c != null) c.setChecked(false);
+                Toast.makeText(this, getString(R.string.thief_cam_denied),
+                        Toast.LENGTH_LONG).show();
             }
         }
     }

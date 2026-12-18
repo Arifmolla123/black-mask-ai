@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Thief photo (v4.9.88): front camera only on suspicious tries. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Let the app see other launchable apps (Android 11+ hides them by default). -->
     <queries>
@@ -117,6 +121,22 @@
         <receiver
             android:name=".ScheduledSmsReceiver"
             android:exported="false" />
+
+        <!-- Thief photo page + capture host + share provider (v4.9.88). -->
+        <activity
+            android:name=".ThiefPhotoActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".ThiefPhotoService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+
+        <provider
+            android:name=".ThiefPhotoProvider"
+            android:authorities="com.blackmask.jarvis.thiefphotos"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".JarvisService"

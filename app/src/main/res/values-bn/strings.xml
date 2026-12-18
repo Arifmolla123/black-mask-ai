@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.87</string>
+    <string name="footer">Black Mask AI  •  v4.9.88</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -364,7 +364,8 @@
     <string name="tools_diag_none">🎵 গান / ✉️ ইমেইল / ⏰ মনে করানো পরীক্ষা: এখনো কিছু চেষ্টা হয়নি। বলো "কোন গান বাজছে", "Jio কোম্পানিকে জিমেইল পাঠাও" বা "২ মিনিট পর মনে করিয়ে দিও"।</string>
     <string name="tools_diag_label">🎵 গান পরীক্ষা: %1$s
 ✉️ ইমেইল পরীক্ষা: %2$s
-⏰ মনে করানো পরীক্ষা: %3$s</string>
+⏰ মনে করানো পরীক্ষা: %3$s
+📸 চোরের ছবি পরীক্ষা: %4$s</string>
     <string name="memory_sec_facts">স্থায়ী তথ্য</string>
     <string name="memory_sec_dated">তারিখের কথা (আজ / কাল)</string>
     <string name="memory_sec_notes">নোট</string>
@@ -377,4 +378,21 @@
     <string name="memory_save">সেভ করো</string>
     <string name="memory_delete_one">এই মেমোরিটা মুছে দেবে?</string>
     <string name="memory_delete">মুছে দাও</string>
+    <string name="thief_toggle">📸 চোরের ছবি</string>
+    <string name="thief_toggle_desc">ভুল PIN, পাওয়ার মেনু বা জোর করে বন্ধের চেষ্টা হলেই সামনের ক্যামেরা সঙ্গে সঙ্গে গোপনে ছবি তুলবে, ফোন বন্ধ হওয়ার আগেই। ছবি অ্যাপের ভিতরে লুকানো থাকবে, বিশ্বস্ত নম্বরে SMS যাবে। নিজে থেকে কোথাও পাঠাবে না।</string>
+    <string name="thief_view_btn">চোরের ছবি দেখো</string>
+    <string name="thief_title">📸 চোরের ছবি</string>
+    <string name="thief_desc">সন্দেহজনক চেষ্টায় তোলা ছবি। ছবিতে চাপ দিলে বড় দেখা যাবে। শেয়ার করলে শুধু তুমি যেখানে চাও সেখানেই যাবে।</string>
+    <string name="thief_none">এখনো কোনো চোরের ছবি নেই। ভালো - কেউ চেষ্টা করেনি।</string>
+    <string name="thief_count">%1$dটা চোরের ছবি</string>
+    <string name="thief_share">শেয়ার করো</string>
+    <string name="thief_share_failed">এই ছবিটা শেয়ার করা গেল না।</string>
+    <string name="thief_delete">মুছে দাও</string>
+    <string name="thief_delete_all">সব ছবি মুছে দাও</string>
+    <string name="thief_delete_confirm">মুছে দেবে? ফেরত আনা যাবে না।</string>
+    <string name="thief_pin_hint">অ্যাপ লক PIN</string>
+    <string name="thief_pin_msg">চোরের ছবি দেখতে তোমার অ্যাপ লক PIN দাও।</string>
+    <string name="thief_cam_title">ক্যামেরার অনুমতি লাগবে</string>
+    <string name="thief_cam_msg">চোরের ছবির জন্য অ্যাপের ক্যামেরার অনুমতি লাগবে। ক্যামেরা খুলবে শুধু সন্দেহজনক চেষ্টায় - ভুল PIN, পাওয়ার মেনু, জোর করে বন্ধের চেষ্টা - অন্য সময় কখনো নয়। ছবি অ্যাপের ভিতরে লুকানো থাকবে।</string>
+    <string name="thief_cam_denied">ক্যামেরার অনুমতি দেওয়া হয়নি - চোরের ছবি কাজ করবে না। আবার চালু করে অনুমতি দাও।</string>
 </resources>

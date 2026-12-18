@@ -245,6 +245,9 @@ public class AntiTheftPinActivity extends Activity {
             finish();
         } else {
             wrong++;
+            // Thief photo (v4.9.88): snap the face NOW, before any
+            // force-off can happen. Cooldown inside stops bursts.
+            ThiefPhoto.capture(this, ThiefPhoto.REASON_WRONG_ANTITHEFT_PIN);
             entered = "";
             updateDots();
             if (wrong >= MAX_WRONG) {

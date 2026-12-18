@@ -383,6 +383,11 @@ public class AppLockActivity extends Activity {
             onUnlocked(getString(R.string.applock_correct_pin));
         } else {
             wrong++;
+            // Thief photo (v4.9.88): from the 2nd wrong PIN (one slip
+            // by the owner should not photograph him).
+            if (wrong >= 2) {
+                ThiefPhoto.capture(this, ThiefPhoto.REASON_WRONG_APPLOCK_PIN);
+            }
             entered = "";
             updateDots();
             shake(dotsView);

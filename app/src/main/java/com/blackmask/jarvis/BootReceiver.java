@@ -30,6 +30,9 @@ public class BootReceiver extends BroadcastReceiver {
             if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
                 CommandEngine.sendAntiTheftBootSms(context);
             }
+            // Thief photo (v4.9.88): if one was taken while net was
+            // off, remind once now that the phone is back.
+            ThiefPhoto.checkNetReminder(context);
             Intent service = new Intent(context, JarvisService.class);
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -80,9 +80,13 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // NOW, before the restart - location SMS + loud ring + lock.
         SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
         if (p.getBoolean("antitheft_on", false)
-                && !p.getString("antitheft_pin", "").isEmpty()
-                && !p.getString("antitheft_num", "").isEmpty()) {
-            CommandEngine.sendAntiTheftAlert(this, "VOL");
+                && !p.getString("antitheft_pin", "").isEmpty()) {
+            // Thief photo (v4.9.88): force-restart combo held - snap
+            // now, the restart may kill the app seconds later.
+            ThiefPhoto.capture(this, ThiefPhoto.REASON_VOLUME_HOLD);
+            if (!p.getString("antitheft_num", "").isEmpty()) {
+                CommandEngine.sendAntiTheftAlert(this, "VOL");
+            }
         }
     };
 
@@ -322,6 +326,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 root.recycle();
             }
             lastGateTime = System.currentTimeMillis();
+            // Thief photo (v4.9.88): power menu while armed = snap
+            // the face immediately, before he can switch off.
+            ThiefPhoto.capture(this, ThiefPhoto.REASON_POWER_MENU);
             // Close the menu, then ask for the PIN.
             performGlobalAction(GLOBAL_ACTION_BACK);
             Intent gate = new Intent(this, AntiTheftPinActivity.class);

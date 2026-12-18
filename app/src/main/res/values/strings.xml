@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.87</string>
+    <string name="footer">Black Mask AI  •  v4.9.88</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -364,7 +364,8 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="tools_diag_none">🎵 Song / ✉️ Email / ⏰ Reminder check: nothing tried yet. Say "which song is playing", "email Jio company" or "remind me in 2 minutes".</string>
     <string name="tools_diag_label">🎵 Song check: %1$s
 ✉️ Email check: %2$s
-⏰ Reminder check: %3$s</string>
+⏰ Reminder check: %3$s
+📸 Thief photo check: %4$s</string>
     <string name="memory_sec_facts">Permanent facts</string>
     <string name="memory_sec_dated">Dated things (today / tomorrow)</string>
     <string name="memory_sec_notes">Notes</string>
@@ -377,4 +378,21 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="memory_save">Save</string>
     <string name="memory_delete_one">Delete this memory?</string>
     <string name="memory_delete">Delete</string>
+    <string name="thief_toggle">📸 Thief photo</string>
+    <string name="thief_toggle_desc">Wrong PIN, power menu or force-off try - the front camera quietly takes a photo at once, before the phone can be switched off. Photo stays hidden in the app, trusted number gets an SMS. Never sent anywhere by itself.</string>
+    <string name="thief_view_btn">See thief photos</string>
+    <string name="thief_title">📸 Thief photos</string>
+    <string name="thief_desc">Photos taken on suspicious tries. Tap a photo to see it big. Share sends it only where you choose.</string>
+    <string name="thief_none">No thief photo yet. Good - nobody tried.</string>
+    <string name="thief_count">%1$d thief photo(s)</string>
+    <string name="thief_share">Share</string>
+    <string name="thief_share_failed">Could not share this photo.</string>
+    <string name="thief_delete">Delete</string>
+    <string name="thief_delete_all">Delete all photos</string>
+    <string name="thief_delete_confirm">Delete? This cannot be undone.</string>
+    <string name="thief_pin_hint">App Lock PIN</string>
+    <string name="thief_pin_msg">Enter your App Lock PIN to see thief photos.</string>
+    <string name="thief_cam_title">Camera permission needed</string>
+    <string name="thief_cam_msg">For the thief photo, the app needs camera permission. The camera opens only on a suspicious try - wrong PIN, power menu, force-off try - never at other times. The photo stays hidden inside the app.</string>
+    <string name="thief_cam_denied">Camera permission not given - thief photo cannot work. Turn it on again and allow.</string>
 </resources>
