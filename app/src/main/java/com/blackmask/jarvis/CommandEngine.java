@@ -2596,9 +2596,8 @@ public class CommandEngine {
                 keep.put(r);
                 n++;
                 if (sb.length() > 0) sb.append("; ");
-                sb.append(new SimpleDateFormat("dd MMM h:mm a",
-                        Locale.ENGLISH).format(new Date(when)))
-                        .append(" ").append(what);
+                sb.append(fmtWhenClear(lang, when))
+                        .append(" — ").append(what);
             }
         }
         if (cancel) {
@@ -6042,7 +6041,11 @@ public class CommandEngine {
                 {"tomorrow", "1"}, {"today", "0"}, {"कल", "1"}, {"आज", "0"}};
         for (String[] r : rel) {
             if (work.startsWith(r[0] + " ") || work.contains(" " + r[0] + " ")) {
-                String rest = work.replace(r[0], " ").replaceAll(" +", " ").trim();
+                // Standalone day word only: "সকাল" contains "কাল"
+                // and must not be mangled / read as tomorrow.
+                String rest = work.replaceAll("(?<!\\S)"
+                        + java.util.regex.Pattern.quote(r[0])
+                        + "(?!\\S)", " ").replaceAll(" +", " ").trim();
                 String[] eventWords = {"ডাক্তার", "পরীক্ষা", "যাবো", "যেতে", "আসবে",
                         "মিটিং", "বিয়ে", "জন্মদিন", "কাজ", "স্কুল", "অফিস",
                         "doctor", "exam", "meeting", "যাওয়া", "দেখা"};
@@ -6078,7 +6081,7 @@ public class CommandEngine {
             int evHour = 9, evMin = 0;
             boolean hasTime = false;
             java.util.regex.Matcher tm = java.util.regex.Pattern.compile(
-                    "(সকাল|বিকেল|বিকাল|রাত|দুপুর|ভোর|sokal|bikel|rat|dupur|सुबह|शाम|रात|दोपहर)?"
+                    "(সকাল|বিকেল|বিকাল|সন্ধ্যা|রাত|দুপুর|ভোর|sokal|bikel|sondha|rat|dupur|सुबह|शाम|रात|दोपहर)?"
                     + "\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(টায়|টাতে|টা|am|pm|বাজে|baje|बजे)")
                     .matcher(event);
             if (tm.find()) {
@@ -6087,17 +6090,7 @@ public class CommandEngine {
                 String period = tm.group(1) != null ? tm.group(1) : "";
                 String suffix = tm.group(4) != null ? tm.group(4) : "";
                 if (h >= 1 && h <= 23 && mi <= 59) {
-                    if (period.equals("বিকেল") || period.equals("বিকাল")
-                            || period.equals("রাত") || period.equals("bikel")
-                            || period.equals("rat") || period.equals("शाम")
-                            || period.equals("रात") || suffix.equals("pm")) {
-                        if (h < 12) h += 12;
-                    } else if (period.equals("দুপুর") || period.equals("dupur")
-                            || period.equals("दोपहर")) {
-                        if (h < 12) h += 12;
-                    } else if (suffix.equals("am") && h == 12) {
-                        h = 0;
-                    }
+                    h = ReminderParser.mapPeriodHour(period, suffix, h);
                     evHour = h; evMin = mi; hasTime = true;
                     event = (event.substring(0, tm.start()) + " "
                             + event.substring(tm.end()))
@@ -6128,8 +6121,7 @@ public class CommandEngine {
                     when.setTimeInMillis(System.currentTimeMillis() + 3600000L);
                 }
                 scheduleReminder(ctx, when.getTimeInMillis(), event);
-                String whenStr = new java.text.SimpleDateFormat(
-                        "dd MMM h:mm a", Locale.ENGLISH).format(when.getTime());
+                String whenStr = fmtWhenClear(style, when.getTimeInMillis());
                 String msg = locStyle(style,
                         "Remembered: " + whenStr + " - " + event
                                 + ". I will remind you myself at that time, even if Live Talk or the app is off.",
@@ -6440,9 +6432,107 @@ public class CommandEngine {
         JarvisService.logLine(ctx, "BLACK MASK", "⏰ Reminder check: " + msg);
     }
 
+    /** Clear spoken time (v4.9.85, Arif: "AM PM-এ গণ্ডগোল হচ্ছে"):
+     *  NEVER AM/PM - always আজ/কাল + সকাল/দুপুর/বিকেল/সন্ধ্যা/রাত/ভোর
+     *  + hour in his language/script. style: 0 en, 1 bn, 2 hi,
+     *  3 Banglish, 4 Hinglish. */
+    public static String fmtWhenClear(int style, long when) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(when);
+        Calendar today = Calendar.getInstance();
+        long dayDiff = (dayStart(c) - dayStart(today)) / 86400000L;
+        int h = c.get(Calendar.HOUR_OF_DAY);
+        int min = c.get(Calendar.MINUTE);
+        int h12 = h % 12 == 0 ? 12 : h % 12;
+        String[][] period = {
+            // en, bn, hi, banglish, hinglish by hour band
+            {"night", "রাত", "रात", "rat", "raat"},          // 0-2
+            {"early morning", "ভোর", "भोर", "bhor", "bhor"}, // 3-4
+            {"morning", "সকাল", "सुबह", "sokal", "subah"},   // 5-11
+            {"afternoon", "দুপুর", "दोपहर", "dupur", "dopahar"}, // 12-15
+            {"afternoon", "বিকেল", "शाम", "bikel", "shaam"}, // 16-17
+            {"evening", "সন্ধ্যা", "शाम", "sondha", "shaam"}, // 18-20
+            {"night", "রাত", "रात", "rat", "raat"},          // 21-23
+        };
+        int band = h <= 2 ? 0 : h <= 4 ? 1 : h <= 11 ? 2 : h <= 15 ? 3
+                : h <= 17 ? 4 : h <= 20 ? 5 : 6;
+        String per = period[band][style];
+        String[][] dayWord = {
+            {"today", "আজ", "आज", "aj", "aaj"},
+            {"tomorrow", "কাল", "कल", "kal", "kal"},
+            {"day after tomorrow", "পরশু", "परसों", "porshu", "parson"},
+        };
+        String day;
+        if (dayDiff >= 0 && dayDiff <= 2) {
+            day = dayWord[(int) dayDiff][style];
+        } else {
+            String[][] wd = {
+                {"Sunday", "রবিবার", "रविवार", "robibar", "ravivar"},
+                {"Monday", "সোমবার", "सोमवार", "sombar", "somvar"},
+                {"Tuesday", "মঙ্গলবার", "मंगलवार", "mongolbar", "mangalvar"},
+                {"Wednesday", "বুধবার", "बुधवार", "budhbar", "budhvar"},
+                {"Thursday", "বৃহস্পতিবার", "गुरुवार", "brihospotibar", "guruvar"},
+                {"Friday", "শুক্রবার", "शुक्रवार", "shukrobar", "shukravar"},
+                {"Saturday", "শনিবার", "शनिवार", "shonibar", "shanivar"},
+            };
+            int dom = c.get(Calendar.DAY_OF_MONTH);
+            day = wd[c.get(Calendar.DAY_OF_WEEK) - 1][style] + " "
+                    + digits(style, dom)
+                    + locStyle(style, "", " তারিখ", " तारीख",
+                            " tarikh", " tarikh");
+        }
+        String time;
+        switch (style) {
+            case 1:
+                time = digits(1, h12) + "টা"
+                        + (min > 0 ? " " + digits(1, min) + " মিনিট" : "");
+                break;
+            case 2:
+                time = digits(2, h12) + " बजे"
+                        + (min > 0 ? " " + digits(2, min) + " मिनट" : "");
+                break;
+            case 3:
+                time = h12 + "ta" + (min > 0 ? " " + min + " minute" : "");
+                break;
+            case 4:
+                time = h12 + " baje"
+                        + (min > 0 ? " " + min + " minute" : "");
+                break;
+            default:
+                time = h12 + (min > 0
+                        ? ":" + String.format(Locale.ENGLISH, "%02d", min)
+                        : " o'clock");
+                break;
+        }
+        return day + " " + per + " " + time;
+    }
+
+    private static long dayStart(Calendar c) {
+        Calendar d = (Calendar) c.clone();
+        d.set(Calendar.HOUR_OF_DAY, 0);
+        d.set(Calendar.MINUTE, 0);
+        d.set(Calendar.SECOND, 0);
+        d.set(Calendar.MILLISECOND, 0);
+        return d.getTimeInMillis();
+    }
+
+    /** Bengali (style 1) / Devanagari (style 2) digits. */
+    private static String digits(int style, int n) {
+        String s = String.valueOf(n);
+        if (style != 1 && style != 2) return s;
+        char zero = style == 1 ? '\u09E6' : '\u0966';
+        StringBuilder sb = new StringBuilder();
+        for (char ch : s.toCharArray()) {
+            sb.append(ch >= '0' && ch <= '9'
+                    ? (char) (zero + ch - '0') : ch);
+        }
+        return sb.toString();
+    }
+
     private static String fmtWhen(long when) {
-        return new SimpleDateFormat("dd MMM h:mm a", Locale.ENGLISH)
-                .format(new Date(when));
+        // Diagnostics default to clear Bengali (Arif reads the
+        // Tools/Chat lines); never AM/PM (v4.9.85).
+        return fmtWhenClear(1, when);
     }
 
 
@@ -6482,7 +6572,7 @@ public class CommandEngine {
     private static String readbackLine(int style, long eventWhen,
             String event, boolean alarm, String repeat, int advanceMin,
             boolean rolled) {
-        String whenStr = fmtWhen(eventWhen);
+        String whenStr = fmtWhenClear(style, eventWhen);
         String rep = "daily".equals(repeat) ? ", প্রতিদিন"
                 : "weekly".equals(repeat) ? ", প্রতি সপ্তাহে" : "";
         String repHi = "daily".equals(repeat) ? ", हर दिन"
@@ -6567,6 +6657,7 @@ public class CommandEngine {
                 + (repeat.isEmpty() ? "" : " (" + repeat + ")")
                 + (memSaved ? " + memory ✓" : "")
                 + (unconfirmed ? " (unconfirmed - no answer)" : ""));
+        String whenClear = fmtWhenClear(style, eventWhen);
         String msg;
         if (st == 0) {
             msg = locStyle(style,
@@ -6577,27 +6668,27 @@ public class CommandEngine {
                     "Maaf karna, set nahi ho paya. Phir bolo.");
         } else if (alarm) {
             msg = locStyle(style,
-                    "Alarm set for " + fmtWhen(eventWhen)
+                    "Alarm set for " + whenClear
                             + ". It will ring loudly.",
-                    "ঠিক আছে, অ্যালার্ম দেওয়া হয়েছে " + fmtWhen(eventWhen)
+                    "ঠিক আছে, অ্যালার্ম দেওয়া হয়েছে " + whenClear
                             + "। জোরে বাজবে।",
-                    "ठीक है, अलार्म सेट हो गया " + fmtWhen(eventWhen)
+                    "ठीक है, अलार्म सेट हो गया " + whenClear
                             + "। ज़ोर से बजेगा।",
-                    "Thik ache, alarm deoya hoyeche " + fmtWhen(eventWhen)
+                    "Thik ache, alarm deoya hoyeche " + whenClear
                             + ". Jore bajbe.",
-                    "Thik hai, alarm set ho gaya " + fmtWhen(eventWhen)
+                    "Thik hai, alarm set ho gaya " + whenClear
                             + ". Zor se bajega.");
         } else {
             msg = locStyle(style,
-                    "Remembered: " + fmtWhen(eventWhen) + " - " + event
+                    "Remembered: " + whenClear + " - " + event
                             + ". I will speak it loudly at that time, even if Live Talk is off.",
-                    "মনে রাখলাম: " + fmtWhen(eventWhen) + " — " + event
+                    "মনে রাখলাম: " + whenClear + " — " + event
                             + "। সময় হলে জোর গলায় বলে দেবো, Live Talk বন্ধ থাকলেও।",
-                    "याद रख लिया: " + fmtWhen(eventWhen) + " — " + event
+                    "याद रख लिया: " + whenClear + " — " + event
                             + "। समय पर ज़ोर से बोल दूँगा, Live Talk बंद हो तब भी।",
-                    "Mone rakhlam: " + fmtWhen(eventWhen) + " — " + event
+                    "Mone rakhlam: " + whenClear + " — " + event
                             + ". Somoy hole jor golay bole debo, Live Talk bondho thakleo.",
-                    "Yaad rakh liya: " + fmtWhen(eventWhen) + " — " + event
+                    "Yaad rakh liya: " + whenClear + " — " + event
                             + ". Samay par zor se bol dunga, Live Talk band ho tab bhi.");
         }
         if (reply != null) reply.say(msg);
@@ -6966,11 +7057,11 @@ public class CommandEngine {
             diagReminder(ctx, "event not heard, asking: "
                     + fmtWhen(eventWhen));
             reply.say(locStyle(style,
-                    "What should I remind you about at " + fmtWhen(eventWhen) + "?",
-                    fmtWhen(eventWhen) + "-এ কী মনে করাবো? সেটা বলো।",
-                    fmtWhen(eventWhen) + " पर क्या याद दिलाऊँ? वह बोलो।",
-                    fmtWhen(eventWhen) + " e ki mone korabo? Seta bolo.",
-                    fmtWhen(eventWhen) + " par kya yaad dilaun? Woh bolo."));
+                    "What should I remind you about at " + fmtWhenClear(style, eventWhen) + "?",
+                    fmtWhenClear(style, eventWhen) + " কী মনে করাবো? সেটা বলো।",
+                    fmtWhenClear(style, eventWhen) + " पर क्या याद दिलाऊँ? वह बोलो।",
+                    fmtWhenClear(style, eventWhen) + " ki mone korabo? Seta bolo.",
+                    fmtWhenClear(style, eventWhen) + " par kya yaad dilaun? Woh bolo."));
             return true;
         }
         if (event.isEmpty()) {
@@ -7015,7 +7106,7 @@ public class CommandEngine {
                 + fmtWhen(r.when) + " " + event
                 + (repeat.isEmpty() ? "" : " (" + repeat + ")")
                 + (memSaved ? " + memory ✓" : ""));
-        String whenStr = fmtWhen(r.eventWhen > 0 ? r.eventWhen : r.when);
+        String whenStr = fmtWhenClear(style, r.eventWhen > 0 ? r.eventWhen : r.when);
         String msg;
         if (r.alarm) {
             msg = locStyle(style,
@@ -7223,13 +7314,13 @@ public class CommandEngine {
         }
         if (r.cancelAsk) {
             diagReminder(ctx, "cancelled ✓ " + what + " @ "
-                    + fmtWhen(oldWhen));
+                    + fmtWhenClear(style, oldWhen));
             reply.say(locStyle(style,
-                    "Cancelled: " + what + " (" + fmtWhen(oldWhen) + ").",
-                    "বাতিল করা হলো: " + what + " (" + fmtWhen(oldWhen) + ")।",
-                    "रद्द कर दिया: " + what + " (" + fmtWhen(oldWhen) + ")।",
-                    "Batil kora holo: " + what + " (" + fmtWhen(oldWhen) + ").",
-                    "Radd kar diya: " + what + " (" + fmtWhen(oldWhen) + ")."));
+                    "Cancelled: " + what + " (" + fmtWhenClear(style, oldWhen) + ").",
+                    "বাতিল করা হলো: " + what + " (" + fmtWhenClear(style, oldWhen) + ")।",
+                    "रद्द कर दिया: " + what + " (" + fmtWhenClear(style, oldWhen) + ")।",
+                    "Batil kora holo: " + what + " (" + fmtWhenClear(style, oldWhen) + ").",
+                    "Radd kar diya: " + what + " (" + fmtWhenClear(style, oldWhen) + ")."));
             return true;
         }
         // Edit: reschedule at the new time.
@@ -7249,14 +7340,14 @@ public class CommandEngine {
             saveMemory(ctx, key, what);
         }
         diagReminder(ctx, st > 0 ? "edited ✓ " + what + " -> "
-                + fmtWhen(r.when) : "edit FAILED: " + what);
+                + fmtWhenClear(style, r.when) : "edit FAILED: " + what);
         reply.say(st > 0
                 ? locStyle(style,
-                        "Done: " + what + " is now at " + fmtWhen(r.when) + ".",
-                        "হয়ে গেছে: " + what + " এখন " + fmtWhen(r.when) + "-এ।",
-                        "हो गया: " + what + " अब " + fmtWhen(r.when) + " पर है।",
-                        "Hoye geche: " + what + " ekhon " + fmtWhen(r.when) + " e.",
-                        "Ho gaya: " + what + " ab " + fmtWhen(r.when) + " par hai.")
+                        "Done: " + what + " is now at " + fmtWhenClear(style, r.when) + ".",
+                        "হয়ে গেছে: " + what + " এখন " + fmtWhenClear(style, r.when) + "-এ।",
+                        "हो गया: " + what + " अब " + fmtWhenClear(style, r.when) + " पर है।",
+                        "Hoye geche: " + what + " ekhon " + fmtWhenClear(style, r.when) + " e.",
+                        "Ho gaya: " + what + " ab " + fmtWhenClear(style, r.when) + " par hai.")
                 : locStyle(style, "Sorry, I could not change it.",
                         "দুঃখিত, বদলাতে পারলাম না।",
                         "माफ़ करना, बदल नहीं पाया।",

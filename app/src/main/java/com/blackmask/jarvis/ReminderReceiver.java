@@ -56,7 +56,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     .putLong("reminder_fired_at", firedAt)
                     .putString("reminder_fired_what", text)
                     .putString("reminder_fired_kind", kind)
-                    .apply();
+                    .commit();
         } catch (Exception ignored) {}
 
         // Daily/weekly: arm the next occurrence now.

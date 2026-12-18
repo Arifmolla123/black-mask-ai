@@ -81,6 +81,26 @@ public class MemoryActivity extends Activity {
         refresh();
     }
 
+    private int appStyle() {
+        String l = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("app_lang", "en");
+        return "bn".equals(l) ? 1 : "hi".equals(l) ? 2 : 0;
+    }
+
+    /** Dated memory key "yyyy-MM-dd h:mm a" shown clear (v4.9.85):
+     *  "কাল সকাল ১০টা", never AM/PM. Key itself unchanged. */
+    private String clearDatedKey(String key) {
+        try {
+            java.util.Date d = new SimpleDateFormat("yyyy-MM-dd h:mm a",
+                    Locale.ENGLISH).parse(key);
+            if (d != null) {
+                return CommandEngine.fmtWhenClear(appStyle(),
+                        d.getTime());
+            }
+        } catch (Exception ignored) {}
+        return key;
+    }
+
     private static boolean isDated(String key) {
         return key.trim().matches("\\d{4}-\\d{2}-\\d{2}.*");
     }
@@ -159,14 +179,13 @@ public class MemoryActivity extends Activity {
         if (added > 0) {
             if (sub.length() > 0) sub.append("  •  ");
             sub.append(getString(R.string.memory_added_on)).append(": ")
-                    .append(new SimpleDateFormat("dd MMM yyyy h:mm a",
-                            Locale.ENGLISH).format(new Date(added)));
+                    .append(CommandEngine.fmtWhenClear(appStyle(), added));
         }
         final String label = dated ? kv[1] : kv[0];
-        final String value = dated ? kv[0]
+        final String value = dated ? clearDatedKey(kv[0])
                 : (sensitive ? "•••  (" + getString(R.string.memory_tap_see)
                         + ")" : kv[1]);
-        final String shownValue = dated ? kv[0] : kv[1];
+        final String shownValue = dated ? clearDatedKey(kv[0]) : kv[1];
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);

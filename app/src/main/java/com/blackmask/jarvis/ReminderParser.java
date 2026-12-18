@@ -43,6 +43,45 @@ public class ReminderParser {
         return false;
     }
 
+    /** Whole-word check (v4.9.85): "সকাল" CONTAINS "কাল", so the old
+     *  substring day check turned every "সকাল ৬টায় অ্যালার্ম" into
+     *  TOMORROW 6 am - Arif: "ভুল সময়ে অ্যালার্ম দিচ্ছে". Day words
+     *  must stand alone. */
+    private static boolean hasWord(String s, String... words) {
+        String padded = " " + s + " ";
+        for (String w : words) if (padded.contains(" " + w + " ")) return true;
+        return false;
+    }
+
+    /** Period word + spoken hour -> 24h hour (v4.9.85). Bengali
+     *  night hours: রাত ৯-১১ = 21-23, রাত ১২ = 0 (midnight, was
+     *  noon!), রাত ১-৪ = 1-4 am (was 13-16!). সন্ধ্যা ৬-৮ = 18-20,
+     *  বিকেল ৪-৬ = 16-18, দুপুর ১২-৩ = 12-15, সকাল/ভোর as spoken. */
+    static int mapPeriodHour(String period, String suffix, int hour) {
+        if (hour > 12) return hour; // already 24h ("21টায়")
+        boolean night = has(period, "রাত", "rat", "रात", "raat");
+        boolean evening = has(period, "সন্ধ্যা", "sondha", "शाम", "shaam");
+        boolean afternoon = has(period, "বিকেল", "বিকাল", "দুপুর",
+                "bikel", "dupur", "दोपहर", "dopahar");
+        if (night) {
+            if (hour == 12) return 0;
+            if (hour >= 1 && hour <= 4) return hour;
+            return hour + 12;
+        }
+        if (evening) {
+            if (hour == 12) return 0;
+            return hour + 12;
+        }
+        if (afternoon) {
+            if (hour == 12) return 12;
+            return hour + 12;
+        }
+        if ("pm".equals(suffix)) return hour == 12 ? 12 : hour + 12;
+        if ("am".equals(suffix)) return hour == 12 ? 0 : hour;
+        if (has(period, "ভোর", "bhor") && hour == 12) return 0;
+        return hour; // সকাল/ভোর/सुबह/subah as spoken
+    }
+
     /** Bengali/Devanagari digits -> 0-9, NFC, lowercased. */
     static String plain(String s) {
         if (s == null) return "";
@@ -249,11 +288,11 @@ public class ReminderParser {
         if (!relative) {
             // Date offset: আজ/কাল/পরশু, today/tomorrow, आज/कल/परसों.
             int dayAdd = -1;
-            if (has(raw, "পরশু", "परसों", "parshu", "parson")) dayAdd = 2;
-            else if (has(raw, "আগামীকাল", "কালকে", "কাল", "tomorrow",
-                    "कल", "kalke", "agamikal", "kal sokal", "kal subah",
-                    "kal bikel", "kal rate")) dayAdd = 1;
-            else if (has(raw, "আজকে", "আজ", "today", "आज", "ajke")) dayAdd = 0;
+            if (hasWord(raw, "পরশু", "परसों", "parshu", "parson")) dayAdd = 2;
+            else if (hasWord(raw, "আগামীকাল", "কালকে", "কাল", "tomorrow",
+                    "कल", "kalke", "agamikal", "kal")) dayAdd = 1;
+            else if (hasWord(raw, "আজকে", "আজ", "today", "आज", "ajke",
+                    "aj")) dayAdd = 0;
 
             // N তারিখে (this month, or next if already passed).
             Matcher dm = Pattern.compile("(\\d{1,2})\\s*(তারিখে|তারিখ|tarikhe)")
@@ -264,6 +303,10 @@ public class ReminderParser {
                 if (d >= 1 && d <= 31) monthDay = d;
             }
 
+            s = s.replaceAll("(\\d{1,2})\\s*(?:টায়|টাতে|টা)\\s+(\\d{1,2})\\s*মিনিটে?",
+                    "$1:$2টা");
+            s = s.replaceAll("(\\d{1,2})\\s*बजकर\\s+(\\d{1,2})\\s*मिनट",
+                    "$1:$2 बजे");
             // Clock time: period word + H(:MM) + টা/টায়/am/pm/বাজে.
             Matcher tm = Pattern.compile(
                     "(সকাল|বিকেল|বিকাল|সন্ধ্যা|রাত|দুপুর|ভোর|sokal|bikel|"
@@ -291,16 +334,10 @@ public class ReminderParser {
                 break;
             }
             if (foundTime) {
-                if (has(period, "বিকেল", "বিকাল", "সন্ধ্যা", "রাত",
-                        "bikel", "sondha", "rat", "शाम", "रात",
-                        "shaam", "raat") || suffix.equals("pm")) {
-                    if (hour < 12) hour += 12;
-                } else if (has(period, "দুপুর", "dupur", "दोपहर",
-                        "dopahar")) {
-                    if (hour < 12) hour += 12;
-                } else if (suffix.equals("am") && hour == 12) {
-                    hour = 0;
-                }
+                boolean bare = period.isEmpty()
+                        && !"am".equals(suffix) && !"pm".equals(suffix)
+                        && hour >= 1 && hour <= 12;
+                if (!bare) hour = mapPeriodHour(period, suffix, hour);
                 int wd = weekdayOf(raw);
                 if (monthDay != null) {
                     if (monthDay < cal.get(Calendar.DAY_OF_MONTH)) {
@@ -318,21 +355,44 @@ public class ReminderParser {
                 } else if (dayAdd > 0) {
                     cal.add(Calendar.DAY_OF_MONTH, dayAdd);
                 }
-                cal.set(Calendar.HOUR_OF_DAY, hour);
-                cal.set(Calendar.MINUTE, min);
-                cal.set(Calendar.SECOND, 0);
-                cal.set(Calendar.MILLISECOND, 0);
-                if (cal.getTimeInMillis() <= now) {
-                    if (weekdayOf(raw) >= 0 && dayAdd < 0
-                            && monthDay == null) {
-                        cal.add(Calendar.DAY_OF_MONTH, 7);
-                        r.rolled = true;
-                    } else if (dayAdd == 0 || monthDay != null
-                            || dayAdd < 0) {
-                        // "আজ সকাল ১০টা" said after 10: today is
-                        // impossible - roll to tomorrow, say so.
+                if (bare && dayAdd <= 0 && monthDay == null
+                        && weekdayOf(raw) < 0) {
+                    // Bare "৯টায় অ্যালার্ম" (v4.9.85): the NEXT 9
+                    // o'clock - tonight 9 pm when said in the
+                    // afternoon, tomorrow 9 am when both are past.
+                    // The old code always meant 9 am tomorrow.
+                    int amHour = hour % 12;
+                    cal.set(Calendar.HOUR_OF_DAY, amHour);
+                    cal.set(Calendar.MINUTE, min);
+                    cal.set(Calendar.SECOND, 0);
+                    cal.set(Calendar.MILLISECOND, 0);
+                    if (cal.getTimeInMillis() <= now) {
+                        cal.set(Calendar.HOUR_OF_DAY, amHour + 12);
+                    }
+                    if (cal.getTimeInMillis() <= now) {
                         cal.add(Calendar.DAY_OF_MONTH, 1);
+                        cal.set(Calendar.HOUR_OF_DAY,
+                                hour == 12 ? 12 : amHour);
                         r.rolled = true;
+                    }
+                } else {
+                    if (bare && hour == 12) hour = 12;
+                    cal.set(Calendar.HOUR_OF_DAY, hour);
+                    cal.set(Calendar.MINUTE, min);
+                    cal.set(Calendar.SECOND, 0);
+                    cal.set(Calendar.MILLISECOND, 0);
+                    if (cal.getTimeInMillis() <= now) {
+                        if (weekdayOf(raw) >= 0 && dayAdd < 0
+                                && monthDay == null) {
+                            cal.add(Calendar.DAY_OF_MONTH, 7);
+                            r.rolled = true;
+                        } else if (dayAdd == 0 || monthDay != null
+                                || dayAdd < 0) {
+                            // "আজ সকাল ১০টা" said after 10: today is
+                            // impossible - roll to tomorrow, say so.
+                            cal.add(Calendar.DAY_OF_MONTH, 1);
+                            r.rolled = true;
+                        }
                     }
                 }
                 r.when = cal.getTimeInMillis();
@@ -402,6 +462,8 @@ public class ReminderParser {
     private static Result parseClockOnly(String raw, long now) {
         Result r = new Result();
         String s = digitsFromWords(raw);
+        s = s.replaceAll("(\\d{1,2})\\s*(?:টায়|টাতে|টা)\\s+(\\d{1,2})\\s*মিনিটে?",
+                "$1:$2টা");
         Matcher tm = Pattern.compile(
                 "(সকাল|বিকেল|বিকাল|সন্ধ্যা|রাত|দুপুর|ভোর|sokal|bikel|"
                 + "sondha|rat|dupur|सुबह|शाम|रात|दोपहर|subah|shaam|raat)?"
@@ -414,22 +476,35 @@ public class ReminderParser {
         String period = tm.group(1) == null ? "" : tm.group(1);
         String suffix = tm.group(4) == null ? "" : tm.group(4);
         if (hour > 23 || min > 59) return r;
-        if (has(period, "বিকেল", "বিকাল", "সন্ধ্যা", "রাত", "bikel",
-                "sondha", "rat", "शाम", "रात", "shaam", "raat")
-                || suffix.equals("pm")) {
-            if (hour < 12) hour += 12;
-        } else if (has(period, "দুপুর", "dupur", "दोपहर")) {
-            if (hour < 12) hour += 12;
-        } else if (suffix.equals("am") && hour == 12) hour = 0;
+        boolean bare = period.isEmpty()
+                && !"am".equals(suffix) && !"pm".equals(suffix)
+                && hour >= 1 && hour <= 12;
+        if (!bare) hour = mapPeriodHour(period, suffix, hour);
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(now);
-        cal.set(Calendar.HOUR_OF_DAY, hour);
-        cal.set(Calendar.MINUTE, min);
-        cal.set(Calendar.SECOND, 0);
-        cal.set(Calendar.MILLISECOND, 0);
-        if (cal.getTimeInMillis() <= now) {
-            cal.add(Calendar.DAY_OF_MONTH, 1);
-            r.rolled = true;
+        if (bare) {
+            int amHour = hour % 12;
+            cal.set(Calendar.HOUR_OF_DAY, amHour);
+            cal.set(Calendar.MINUTE, min);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            if (cal.getTimeInMillis() <= now) {
+                cal.set(Calendar.HOUR_OF_DAY, amHour + 12);
+            }
+            if (cal.getTimeInMillis() <= now) {
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                cal.set(Calendar.HOUR_OF_DAY, hour == 12 ? 12 : amHour);
+                r.rolled = true;
+            }
+        } else {
+            cal.set(Calendar.HOUR_OF_DAY, hour);
+            cal.set(Calendar.MINUTE, min);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            if (cal.getTimeInMillis() <= now) {
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                r.rolled = true;
+            }
         }
         r.when = cal.getTimeInMillis();
         r.eventWhen = r.when;

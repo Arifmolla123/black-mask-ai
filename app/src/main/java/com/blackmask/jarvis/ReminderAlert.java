@@ -63,14 +63,19 @@ public class ReminderAlert {
     public static synchronized void start(Context ctx, String text,
                                           String kind, long firedAt) {
         String key = firedAt + "|" + text;
-        if (speaking && key.equals(activeKey)) return;
+        // Same reminder via receiver + service host + full-screen
+        // page: ONE speaker. Text match alone is enough - the
+        // page may read a stale fired_at and a different key used
+        // to restart a second TTS over the first (v4.9.85).
+        if (speaking && text != null && text.equals(activeText)) return;
         stopInternal(false);
         appCtx = ctx.getApplicationContext();
         activeKey = key;
         activeText = text == null || text.isEmpty() ? "Reminder" : text;
         activeKind = kind == null ? "reminder" : kind;
         speaking = true;
-
+        // Claim the single speaker: flush service TTS, pause Live.
+        JarvisService.onReminderAlertStart();
         wakeScreen();
         maxAlarmVolume();
         startVibration();
@@ -93,7 +98,7 @@ public class ReminderAlert {
                     Locale loc = localeFor(appCtx, spoken);
                     tts.setLanguage(loc);
                     applyPinnedVoice(loc);
-                    tts.setSpeechRate(0.95f);
+                    tts.setSpeechRate(1.0f);
                     tts.setOnUtteranceProgressListener(
                             new UtteranceProgressListener() {
                         @Override public void onStart(String id) {}
@@ -161,7 +166,9 @@ public class ReminderAlert {
     }
 
     private static synchronized void stopInternal(boolean cancelNotif) {
+        boolean wasSpeaking = speaking;
         speaking = false;
+        if (wasSpeaking) JarvisService.onReminderAlertEnd();
         activeKey = "";
         if (timeout != null) {
             handler.removeCallbacks(timeout);
@@ -209,9 +216,12 @@ public class ReminderAlert {
         return Locale.ENGLISH;
     }
 
-    /** Same pinned female voice as JarvisService (v4.9.79): reuse the
-     *  cached pin; otherwise pick a female-named voice for the
-     *  language and pin it. */
+    /** Same pinned female voice as JarvisService (v4.9.79/85):
+     *  pinned voice first, VERIFY setVoice actually succeeded
+     *  (the old code did not check, so a failed pin silently fell
+     *  back to the default female voice - "অন্য ভয়েসের মেয়ে"),
+     *  then ranked candidates until one sets; re-pin the winner.
+     *  Same pitch/rate as the service voice. */
     private static void applyPinnedVoice(Locale loc) {
         try {
             boolean wantFemale = appCtx.getSharedPreferences("jarvis",
@@ -223,21 +233,27 @@ public class ReminderAlert {
                     Context.MODE_PRIVATE).getString(pinKey, "");
             Set<Voice> voices = tts.getVoices();
             if (voices == null) return;
-            Voice chosen = null;
+            java.util.List<Voice> cands = new java.util.ArrayList<>();
             for (Voice v : voices) {
-                if (!v.getLocale().getLanguage().equals(lang)) continue;
-                if (v.getName().equals(pinned)) { chosen = v; break; }
+                if (v.getLocale().getLanguage().equals(lang)) cands.add(v);
+            }
+            if (cands.isEmpty()) return;
+            cands.sort((a, b) -> voiceRank(b, wantFemale)
+                    - voiceRank(a, wantFemale));
+            Voice chosen = null;
+            for (Voice v : cands) {
+                if (v.getName().equals(pinned)
+                        && tts.setVoice(v) == TextToSpeech.SUCCESS) {
+                    chosen = v;
+                    break;
+                }
             }
             if (chosen == null) {
-                for (Voice v : voices) {
-                    if (!v.getLocale().getLanguage().equals(lang)) continue;
-                    String n = v.getName().toLowerCase(Locale.ENGLISH);
-                    boolean female = n.contains("female")
-                            || n.contains("x-bna") || n.contains("x-hia")
-                            || n.contains("x-hid") || n.contains("x-ene")
-                            || n.contains("x-sfg");
-                    if (wantFemale == female) { chosen = v; break; }
-                    if (chosen == null) chosen = v;
+                for (Voice v : cands) {
+                    if (tts.setVoice(v) == TextToSpeech.SUCCESS) {
+                        chosen = v;
+                        break;
+                    }
                 }
                 if (chosen != null) {
                     appCtx.getSharedPreferences("jarvis",
@@ -245,9 +261,44 @@ public class ReminderAlert {
                             .putString(pinKey, chosen.getName()).apply();
                 }
             }
-            if (chosen != null) tts.setVoice(chosen);
-            tts.setPitch(1.0f);
+            boolean genderOk = chosen != null
+                    && (wantFemale ? isFemaleVoice(chosen)
+                                   : isMaleVoice(chosen));
+            tts.setPitch(genderOk ? 1.0f : (wantFemale ? 1.35f : 0.85f));
+            tts.setSpeechRate(1.0f);
         } catch (Exception ignored) {}
+    }
+
+    private static boolean isFemaleVoice(Voice v) {
+        String n = v.getName().toLowerCase(Locale.ENGLISH);
+        if (n.contains("female") || n.contains("woman")) return true;
+        for (String id : new String[]{"x-sfg", "x-tpf", "x-gbb",
+                "x-gbd", "x-bna", "x-hia", "x-hid", "x-ene", "x-eng",
+                "x-aud", "x-iog"}) {
+            if (n.contains(id)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isMaleVoice(Voice v) {
+        String n = v.getName().toLowerCase(Locale.ENGLISH);
+        if (n.contains("male") || n.contains("man voice")) return true;
+        for (String id : new String[]{"x-iom", "x-tpc", "x-gba",
+                "x-gbc", "x-bnb", "x-hic", "x-ena", "x-enc", "x-aua",
+                "x-iob"}) {
+            if (n.contains(id)) return true;
+        }
+        return false;
+    }
+
+    private static int voiceRank(Voice v, boolean wantFemale) {
+        int score = v.getQuality();
+        if (!v.isNetworkConnectionRequired()) score += 1000;
+        if (wantFemale && isFemaleVoice(v)) score += 100000;
+        if (wantFemale && isMaleVoice(v)) score -= 100000;
+        if (!wantFemale && isMaleVoice(v)) score += 100000;
+        if (!wantFemale && isFemaleVoice(v)) score -= 100000;
+        return score;
     }
 
     private static void wakeScreen() {
@@ -321,6 +372,10 @@ public class ReminderAlert {
             Intent full = new Intent(appCtx, ReminderAlertActivity.class);
             full.putExtra("text", activeText);
             full.putExtra("kind", activeKind);
+            try {
+                full.putExtra("fired_at", Long.parseLong(
+                        activeKey.split("\\|")[0]));
+            } catch (Exception ignored) {}
             full.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent fullPi = PendingIntent.getActivity(appCtx, 51,

@@ -303,6 +303,53 @@ public class JarvisService extends Service {
         }, Math.max(0, delayMs));
     }
 
+    // ---- single-speaker lock (v4.9.85) ----
+    // Arif: "অন্য ভয়েসের একটা মেয়ে বলছে, সাথে অরিজিনাল ভয়েসও
+    // বলছে, দুটো একসাথে গুলিয়ে যাচ্ছে" - two female voices at
+    // once. ReminderAlert (loud reminder) now CLAIMS speech:
+    // service TTS queue is flushed, Live mic+playback pause (so
+    // Live cannot hear the reminder and answer over it), and
+    // normal speak()/speakQueue() drop while it speaks. Live
+    // resumes after the reminder finishes.
+    private boolean livePausedByLocal = false;
+
+    public static void onReminderAlertStart() {
+        JarvisService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(() -> {
+            svc.stopSpeechNow();
+            svc.pauseLiveForLocalSpeech();
+        });
+    }
+
+    public static void onReminderAlertEnd() {
+        JarvisService svc = instance;
+        if (svc == null) return;
+        svc.handler.postDelayed(() -> {
+            if (ReminderAlert.isSpeaking()) return;
+            svc.resumeLiveAfterLocalSpeech();
+        }, 900L);
+    }
+
+    private void pauseLiveForLocalSpeech() {
+        try {
+            if (liveVoice != null && liveRunning
+                    && !liveVoice.isAudioPaused()) {
+                liveVoice.pauseAudio();
+                livePausedByLocal = true;
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void resumeLiveAfterLocalSpeech() {
+        try {
+            if (livePausedByLocal && liveVoice != null && liveRunning) {
+                liveVoice.resumeAudio();
+            }
+        } catch (Exception ignored) {}
+        livePausedByLocal = false;
+    }
+
     /** Send a text instruction into the running Live session. */
     public static boolean sendLiveText(String text) {
         JarvisService svc = instance;
@@ -1375,7 +1422,22 @@ public class JarvisService extends Service {
     }
 
     private void speak(String text) {
+        if (ReminderAlert.isSpeaking()) return; // one voice only
         if (tts != null) {
+            // Local line while Live is on (e.g. reminder saved
+            // after 15s silence): pause Live so its mic does not
+            // hear this and answer over it in a second voice.
+            if (liveRunning && liveVoice != null
+                    && !liveVoice.isAudioPaused()) {
+                pauseLiveForLocalSpeech();
+                long est = Math.min(20000L,
+                        1800L + (text == null ? 0 : text.length()) * 95L);
+                handler.postDelayed(() -> {
+                    if (!ReminderAlert.isSpeaking()) {
+                        resumeLiveAfterLocalSpeech();
+                    }
+                }, est);
+            }
             speechActive = true;
             Locale loc = ttsLocaleFor(text);
             tts.setLanguage(loc);
@@ -1402,6 +1464,7 @@ public class JarvisService extends Service {
      * reading flags. */
     private void speakQueue(java.util.ArrayList<String> chunks,
                             boolean append, boolean last) {
+        if (ReminderAlert.isSpeaking()) return; // one voice only
         if (tts == null) {
             CommandEngine.screenReadingActive = false;
             speechActive = false;

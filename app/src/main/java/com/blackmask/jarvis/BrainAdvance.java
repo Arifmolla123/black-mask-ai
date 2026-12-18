@@ -395,8 +395,8 @@ public class BrainAdvance {
     }
 
     private static String planReadback(JSONObject plan, int style) {
-        String when = new SimpleDateFormat("dd MMM, h:mm a", Locale.ENGLISH)
-                .format(new Date(plan.optLong("trigger")));
+        String when = CommandEngine.fmtWhenClear(style,
+                plan.optLong("trigger"));
         StringBuilder sb = new StringBuilder();
         sb.append(loc(style, "Okay, plan saved for " + when + ": ",
                 "ঠিক আছে, পরিকল্পনা রাখলাম " + when + ": ",
@@ -513,8 +513,8 @@ public class BrainAdvance {
             if (!pending) continue;
             n++;
             if (sb.length() > 0) sb.append(" ");
-            sb.append(new SimpleDateFormat("dd MMM h:mm a", Locale.ENGLISH)
-                    .format(new Date(p.optLong("trigger")))).append(": ");
+            sb.append(CommandEngine.fmtWhenClear(style,
+                    p.optLong("trigger"))).append(": ");
             if (steps != null) {
                 for (int j = 0; j < steps.length(); j++) {
                     if (j > 0) sb.append(", ");
@@ -1034,8 +1034,8 @@ public class BrainAdvance {
             if (trig < d0 || trig >= d1) continue;
             JSONArray steps = p.optJSONArray("steps");
             StringBuilder sb = new StringBuilder();
-            sb.append(new SimpleDateFormat("h:mm a", Locale.ENGLISH)
-                    .format(new Date(trig))).append(" ");
+            sb.append(CommandEngine.fmtWhenClear(style, trig))
+                    .append(" ");
             sb.append(loc(style, "plan: ", "পরিকল্পনা: ", "योजना: ",
                     "porikolpona: ", "yojana: "));
             if (steps != null) {
@@ -1056,8 +1056,7 @@ public class BrainAdvance {
                 long when = r.optLong("when");
                 boolean today = r.optBoolean("daily") || (when >= d0 && when < d1);
                 if (!today) continue;
-                facts.add(new SimpleDateFormat("h:mm a", Locale.ENGLISH)
-                        .format(new Date(when)) + " "
+                facts.add(CommandEngine.fmtWhenClear(style, when) + " "
                         + loc(style, "reminder: ", "মনে করানো: ", "याद दिलाना: ",
                                 "mone korano: ", "yaad dilana: ")
                         + r.optString("what"));

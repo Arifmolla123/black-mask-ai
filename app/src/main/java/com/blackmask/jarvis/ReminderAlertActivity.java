@@ -81,8 +81,12 @@ public class ReminderAlertActivity extends Activity {
         setContentView(root);
 
         // Host the loud speaking (idempotent with the receiver).
-        long firedAt = getSharedPreferences("context", MODE_PRIVATE)
-                .getLong("reminder_fired_at", System.currentTimeMillis());
+        long firedAt = getIntent().getLongExtra("fired_at", 0L);
+        if (firedAt <= 0) {
+            firedAt = getSharedPreferences("context", MODE_PRIVATE)
+                    .getLong("reminder_fired_at",
+                            System.currentTimeMillis());
+        }
         ReminderAlert.start(this, text,
                 kind == null ? "reminder" : kind, firedAt);
     }
