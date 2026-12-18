@@ -134,7 +134,7 @@
     <string name="memory_add">যোগ করো</string>
     <string name="memory_key">কী (যেমন: বাইকের নম্বর)</string>
     <string name="memory_value">মান (যেমন: WB12AB3456)</string>
-    <string name="memory_empty">এখনো কিছু মনে রাখা হয়নি।</string>
+    <string name="memory_empty">এখনো কিছু মনে রাখা হয়নি। মুখে বলো: মনে রাখো আমার নাম আরিফ, বা এটা মনে রাখো তো 2447। অ্যাপ অফ করে অন করলেও মনে থাকবে।</string>
     <string name="memory_delete_all">সব মুছে দাও</string>
     <string name="memory_confirm_title">সব স্মৃতি মুছে দেবে?</string>
     <string name="memory_confirm_msg">এটা ফেরানো যাবে না।</string>
@@ -364,4 +364,16 @@
     <string name="tools_diag_label">🎵 গান পরীক্ষা: %1$s
 ✉️ ইমেইল পরীক্ষা: %2$s
 ⏰ মনে করানো পরীক্ষা: %3$s</string>
+    <string name="memory_sec_facts">স্থায়ী তথ্য</string>
+    <string name="memory_sec_dated">তারিখের কথা (আজ / কাল)</string>
+    <string name="memory_sec_notes">নোট</string>
+    <string name="memory_search">মেমোরি খুঁজো…</string>
+    <string name="memory_count">টা মেমোরি সেভ আছে</string>
+    <string name="memory_auto_delete">সময় পার হলেই নিজে মুছে যাবে</string>
+    <string name="memory_tap_see">দেখতে চাপ দাও</string>
+    <string name="memory_added_on">যোগ হয়েছে</string>
+    <string name="memory_edit">বদলাও</string>
+    <string name="memory_save">সেভ করো</string>
+    <string name="memory_delete_one">এই মেমোরিটা মুছে দেবে?</string>
+    <string name="memory_delete">মুছে দাও</string>
 </resources>

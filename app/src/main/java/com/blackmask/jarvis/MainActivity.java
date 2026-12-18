@@ -128,6 +128,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Dated memories whose time passed auto-delete (v4.9.84).
+        try { CommandEngine.pruneExpiredMemories(this); }
+        catch (Exception ignored) {}
         setContentView(R.layout.activity_main);
         EdgeToEdge.applyWithSkyPages(this); // v4.9.59 full-screen sky
 

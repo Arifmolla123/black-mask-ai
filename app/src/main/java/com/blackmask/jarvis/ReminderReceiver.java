@@ -38,6 +38,10 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
 
+        // Clean up dated memories whose time already passed
+        // (2h grace after the event, v4.9.84).
+        try { CommandEngine.pruneExpiredMemories(context); }
+        catch (Exception ignored) {}
         String text = intent.getStringExtra("text");
         if (text == null || text.isEmpty()) text = "Reminder!";
         String kind = intent.getStringExtra("kind");

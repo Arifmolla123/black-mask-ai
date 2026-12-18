@@ -4418,6 +4418,12 @@ public class CommandEngine {
         boolean committed = ctx.getSharedPreferences("memories", Context.MODE_PRIVATE)
                 .edit().putString("all", sb.toString()).commit();
         if (!committed) return false;
+        // Date added, for the Memories page cards (v4.9.84).
+        try {
+            ctx.getSharedPreferences("memories_meta", Context.MODE_PRIVATE)
+                    .edit().putLong(cleanKey.toLowerCase(Locale.ENGLISH),
+                            System.currentTimeMillis()).commit();
+        } catch (Exception ignored) {}
         String saved = recallMemory(ctx, cleanKey);
         return cleanValue.equals(saved);
     }
@@ -6318,6 +6324,7 @@ public class CommandEngine {
 
     /** All saved facts as [key, value] pairs, for the Memory page. */
     public static List<String[]> listMemories(Context ctx) {
+        pruneExpiredMemories(ctx);
         List<String[]> out = new ArrayList<>();
         String all = readMemories(ctx);
         if (!all.isEmpty()) {
@@ -7073,14 +7080,62 @@ public class CommandEngine {
     /** Drop dated-event memories whose day already passed, so the
      *  Memories page does not fill with old reminders. */
     private static void prunePastEventMemories(Context ctx) {
-        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
-                .format(new Date());
-        for (String[] kv : listMemories(ctx)) {
+        pruneExpiredMemories(ctx);
+    }
+
+    /**
+     * Dated memories auto-delete once their time has passed
+     * (v4.9.84, Arif: "কাল বা আজ মনে রেখো তো একটা কথা, সেই টাইম
+     * পার হয়ে গেলে যেনো আপনা আপনি মেমোরি থেকে মুছে যায়").
+     * Grace: kept until 2 hours after the event time (so he can
+     * still see/ask about it right after it fires), then removed.
+     * Old date-only keys expire at the end of that day + 2h.
+     * Permanent facts (নাম/ফোন/নম্বর) and notes never auto-delete.
+     * Called on app open, Memories page / recall (listMemories),
+     * and after a reminder fires. Returns how many were removed.
+     */
+    public static int pruneExpiredMemories(Context ctx) {
+        String all = readMemories(ctx);
+        if (all.isEmpty()) return 0;
+        long now = System.currentTimeMillis();
+        int removed = 0;
+        for (String pair : all.split("\u001f")) {
+            String[] kv = pair.split("\u001e", 2);
+            if (kv.length != 2) continue;
             String k = kv[0].trim();
-            if (k.matches("\\d{4}-\\d{2}-\\d{2}.*")
-                    && k.substring(0, 10).compareTo(today) < 0) {
-                forgetMemory(ctx, kv[0]);
+            if (!k.matches("\\d{4}-\\d{2}-\\d{2}.*")) continue;
+            long eventAt = -1;
+            try {
+                eventAt = new SimpleDateFormat("yyyy-MM-dd h:mm a",
+                        Locale.ENGLISH).parse(k).getTime();
+            } catch (Exception ignored) {}
+            if (eventAt < 0) {
+                try {
+                    eventAt = new SimpleDateFormat("yyyy-MM-dd",
+                            Locale.ENGLISH).parse(k.substring(0, 10))
+                            .getTime() + 24L * 3600000L;
+                } catch (Exception ignored) {}
             }
+            if (eventAt > 0 && now > eventAt + 2L * 3600000L) {
+                if (forgetMemory(ctx, kv[0])) removed++;
+            }
+        }
+        if (removed > 0) {
+            diagMemory(ctx, "auto-deleted " + removed
+                    + " expired dated memor" + (removed == 1 ? "y" : "ies")
+                    + " (time passed)");
+        }
+        return removed;
+    }
+
+    /** When a memory was added (0 = unknown, older entries). */
+    public static long memoryAddedAt(Context ctx, String key) {
+        try {
+            return ctx.getSharedPreferences("memories_meta",
+                    Context.MODE_PRIVATE)
+                    .getLong(key.trim().toLowerCase(Locale.ENGLISH), 0L);
+        } catch (Exception e) {
+            return 0L;
         }
     }
 

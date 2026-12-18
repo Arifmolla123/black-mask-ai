@@ -35,6 +35,27 @@
                 android:textColor="#C3CEDD"
                 android:paddingBottom="12dp" />
 
+            <EditText
+                android:id="@+id/memorySearch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/rounded_input"
+                android:hint="@string/memory_search"
+                android:inputType="text"
+                android:padding="12dp"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#8A97AB"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/memoryCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:textColor="#C3CEDD"
+                android:textSize="13sp" />
+
             <LinearLayout
                 android:id="@+id/memoryRows"
                 android:layout_width="match_parent"
