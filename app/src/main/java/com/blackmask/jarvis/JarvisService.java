@@ -176,6 +176,9 @@ public class JarvisService extends Service {
     public static final String ACTION_RING = "com.blackmask.jarvis.RING";
     public static final String ACTION_ALARM = "com.blackmask.jarvis.ALARM";
     public static final String ACTION_STOP_ALARM = "com.blackmask.jarvis.STOP_ALARM";
+    /** Reminder firing host (v4.9.81): keeps the process alive while
+     *  ReminderAlert speaks loudly; speaking itself is standalone. */
+    public static final String ACTION_REMINDER_ALERT = "com.blackmask.jarvis.REMINDER_ALERT";
 
     // Emergency SOS: shake the phone 3 times within 3 seconds and an SOS SMS
     // with the location goes to the emergency contacts (picked in Settings).
@@ -540,9 +543,11 @@ public class JarvisService extends Service {
                 // (v4.9.65) While reading/speaking, the first tap
                 // ONLY stops - it must not start Live/listen, and
                 // the delayed reading queue must not restart after.
-                if (DangerAlarm.isPlaying() || CommandEngine.isRinging()) {
-                    // Orb/bubble tap silences the danger alarm / ring.
+                if (DangerAlarm.isPlaying() || CommandEngine.isRinging()
+                        || ReminderAlert.isSpeaking()) {
+                    // Orb/bubble tap silences alarm / ring / reminder.
                     DangerAlarm.stop();
+                    ReminderAlert.stop();
                     CommandEngine.stopRing();
                     toastMain("থামলাম");
                     return START_STICKY;
@@ -649,6 +654,15 @@ public class JarvisService extends Service {
                 }
             } else if (ACTION_STOP_ALARM.equals(a)) {
                 DangerAlarm.stop();
+            } else if (ACTION_REMINDER_ALERT.equals(a)) {
+                // Idempotent with the receiver; this service is only
+                // the process host so OEM killing cannot cut the
+                // loud reminder speech (v4.9.81).
+                ReminderAlert.start(this,
+                        intent.getStringExtra("text"),
+                        intent.getStringExtra("kind"),
+                        intent.getLongExtra("fired_at",
+                                System.currentTimeMillis()));
             }
         }
         return START_STICKY;

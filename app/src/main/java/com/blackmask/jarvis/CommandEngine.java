@@ -941,10 +941,12 @@ public class CommandEngine {
         // (voice, typed, Live run_command), while speech/reading
         // is active stops everything immediately.
         if (isStopWord(text) && (speechOrReadingActive() || SongRecognizer.isActive()
-                || DangerAlarm.isPlaying() || isRinging())) {
+                || DangerAlarm.isPlaying() || isRinging()
+                || ReminderAlert.isSpeaking())) {
             screenReadGeneration++;
             SongRecognizer.cancel();
             DangerAlarm.stop();
+            ReminderAlert.stop();
             stopRing();
             boolean wasLive = liveReadingActive;
             screenReadingActive = false;
@@ -6328,6 +6330,7 @@ public class CommandEngine {
                 || clean.contains("snooze") || clean.contains("aro ")
                 || clean.contains("aur ");
         if (snoozeWord && (DangerAlarm.isPlaying()
+                || ReminderAlert.isSpeaking()
                 || System.currentTimeMillis() - ctx.getSharedPreferences(
                         "context", Context.MODE_PRIVATE)
                         .getLong("reminder_fired_at", 0) < 10 * 60_000L)) {
@@ -6338,6 +6341,7 @@ public class CommandEngine {
             if (mm.find()) mins = Math.max(1, Math.min(60,
                     Integer.parseInt(mm.group(1))));
             DangerAlarm.stop();
+            ReminderAlert.stop();
             String lastWhat = ctx.getSharedPreferences("context",
                     Context.MODE_PRIVATE).getString("reminder_fired_what", "");
             String lastKind = ctx.getSharedPreferences("context",
@@ -6361,6 +6365,43 @@ public class CommandEngine {
                             "माफ़ करना, फिर से सेट नहीं हो पाया।",
                             "Dukkhito, abar set korte parlam na.",
                             "Maaf karna, phir se set nahi ho paya."));
+            return true;
+        }
+
+        // Test-fire (v4.9.81): "এখনই মনে করানোর টেস্ট করো" fires a
+        // sample reminder in 10 seconds through the identical loud
+        // path, so Arif can prove it with Live Talk off.
+        String low = clean.toLowerCase(Locale.ENGLISH);
+        boolean testWord = clean.contains("টেস্ট") || low.contains("test")
+                || clean.contains("টেষ্ট");
+        boolean reminderWord = clean.contains("মনে করানো")
+                || clean.contains("মনে করিয়ে") || low.contains("reminder")
+                || clean.contains("याद दिला");
+        if (testWord && reminderWord) {
+            String sample = locStyle(style,
+                    "This is a reminder test. It works.",
+                    "এটা মনে করানোর টেস্ট। কাজ করছে।",
+                    "यह याद दिलाने का टेस्ट है। काम कर रहा है।",
+                    "Eta mone koranor test. Kaj korche.",
+                    "Yeh yaad dilane ka test hai. Kaam kar raha hai.");
+            long when = System.currentTimeMillis() + 10_000L;
+            int st = scheduleReminderStatus(ctx, when, sample,
+                    "reminder", "");
+            diagReminder(ctx, st > 0 ? "test set ✓ in 10s: " + sample
+                    : "test FAILED: " + sample);
+            reply.say(st > 0
+                    ? locStyle(style,
+                            "Okay, reminder test in 10 seconds. Turn Live Talk off and lock the screen - it will speak loudly.",
+                            "ঠিক আছে, ১০ সেকেন্ড পর মনে করানোর টেস্ট হবে। Live Talk বন্ধ করে স্ক্রিন অফ করে রাখো - জোরে মুখে বলবে।",
+                            "ठीक है, 10 सेकंड बाद याद दिलाने का टेस्ट होगा। Live Talk बंद करके स्क्रीन ऑफ रखो - ज़ोर से बोलेगा।",
+                            "Thik ache, 10 second por mone koranor test hobe. Live Talk bondho kore screen off kore rakho - jore mukhe bolbe.",
+                            "Thik hai, 10 second baad yaad dilane ka test hoga. Live Talk band karke screen off rakho - zor se bolega.")
+                    : locStyle(style,
+                            "Sorry, the test could not be set.",
+                            "দুঃখিত, টেস্টটা সেট করতে পারলাম না।",
+                            "माफ़ करना, टेस्ट सेट नहीं हो पाया।",
+                            "Dukkhito, test-ta set korte parlam na.",
+                            "Maaf karna, test set nahi ho paya."));
             return true;
         }
 

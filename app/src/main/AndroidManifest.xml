@@ -137,6 +137,16 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <!-- Loud reminder page (v4.9.81): full-screen over lock
+             screen, Stop / snooze, hosts ReminderAlert speech. -->
+        <activity
+            android:name=".ReminderAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
         <receiver
             android:name=".MorningBriefingReceiver"
             android:exported="false" />
