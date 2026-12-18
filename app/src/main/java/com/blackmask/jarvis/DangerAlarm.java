@@ -120,10 +120,10 @@ public class DangerAlarm {
                     if (am != null) am.setStreamVolume(AudioManager.STREAM_ALARM,
                             am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
                 } catch (Exception ignored) {}
-                handler.postDelayed(this, 1000);
+                handler.postDelayed(this, 500);
             }
         };
-        handler.postDelayed(volumeGuard, 1000);
+        handler.postDelayed(volumeGuard, 500);
     }
 
     /** Ordinary stop: refused in anti-theft mode (volume, power,
@@ -198,16 +198,34 @@ public class DangerAlarm {
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .build();
                 track = t;
+                try { t.setVolume(1.0f); } catch (Exception ignored) {}
                 t.play();
                 short[] buf = new short[rate / 10]; // 100 ms chunks
                 long sample = 0;
+                double phase = 0;
                 while (playing) {
                     for (int i = 0; i < buf.length; i++, sample++) {
                         double sec = sample / (double) rate;
-                        double freq = ((long) (sec / 0.45) % 2 == 0) ? 700 : 1100;
-                        double ph = 2 * Math.PI * freq * sec;
-                        double v = Math.sin(ph) + 0.35 * Math.sin(2 * ph);
-                        buf[i] = (short) (v / 1.35 * 30000);
+                        if (antiTheftMode) {
+                            // v4.9.91 louder/harsher: fast dual-tone
+                            // sweep 620->1480 Hz with harmonics at
+                            // near-full amplitude (soft-normalised,
+                            // no hard clipping). Speaker hardware
+                            // max is still the ceiling.
+                            double cyc = (sec % 0.7) / 0.7;
+                            double tri = cyc < 0.5 ? cyc * 2 : 2 - cyc * 2;
+                            double freq = 620 + 860 * tri;
+                            phase += 2 * Math.PI * freq / rate;
+                            double v = Math.sin(phase)
+                                    + 0.5 * Math.sin(2 * phase)
+                                    + 0.25 * Math.sin(3 * phase);
+                            buf[i] = (short) (v / 1.75 * 32500);
+                        } else {
+                            double freq = ((long) (sec / 0.45) % 2 == 0) ? 700 : 1100;
+                            double ph = 2 * Math.PI * freq * sec;
+                            double v = Math.sin(ph) + 0.35 * Math.sin(2 * ph);
+                            buf[i] = (short) (v / 1.35 * 30000);
+                        }
                     }
                     if (t.write(buf, 0, buf.length) < 0) break;
                 }
@@ -221,9 +239,17 @@ public class DangerAlarm {
         try {
             Vibrator v = (Vibrator) appCtx.getSystemService(Context.VIBRATOR_SERVICE);
             if (v == null || !v.hasVibrator()) return;
-            long[] pattern = {0, 500, 200, 500, 200, 900, 300};
+            long[] pattern = antiTheftMode
+                    ? new long[]{0, 800, 120, 800, 120, 1200, 200}
+                    : new long[]{0, 500, 200, 500, 200, 900, 300};
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                if (antiTheftMode) {
+                    int[] amp = {0, 255, 0, 255, 0, 255, 0};
+                    v.vibrate(VibrationEffect.createWaveform(
+                            pattern, amp, 0));
+                } else {
+                    v.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                }
             } else {
                 v.vibrate(pattern, 0);
             }
@@ -242,7 +268,7 @@ public class DangerAlarm {
             while (strobeOn) {
                 on = !on;
                 setTorch(on);
-                try { Thread.sleep(280); } catch (Exception ignored) { break; }
+                try { Thread.sleep(antiTheftMode ? 160 : 280); } catch (Exception ignored) { break; }
             }
             setTorch(false);
         }, "danger-strobe");
@@ -332,6 +358,14 @@ public class DangerAlarm {
             if (!antiTheftMode) {
                 b.addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_delete, "Stop", stopPi).build());
+            } else {
+                // v4.9.91 owner control: stops the auto-tap jobs at
+                // once (Arif could not do anything while it tapped).
+                // The siren itself still needs the correct PIN.
+                b.addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_delete,
+                        RingLocGuard.t(appCtx, "Stop taps",
+                                "ট্যাপ থামাও", "टैप रोको"), stopPi).build());
             }
             nm.notify(4, b.build());
             // Wake the screen so the alarm is seen, not just heard.

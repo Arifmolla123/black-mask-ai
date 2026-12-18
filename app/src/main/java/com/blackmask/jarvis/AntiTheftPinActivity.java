@@ -239,6 +239,7 @@ public class AntiTheftPinActivity extends Activity {
             // Correct PIN is one of only two ways to silence the
             // anti-theft siren (v4.9.89).
             DangerAlarm.stopAntiTheft();
+            NetworkAutoOn.cancel(this, "correct_pin");
             // Correct: 60 seconds of grace to power off normally.
             pinOk = true;
             prefs.edit().putLong("antitheft_grace_until",

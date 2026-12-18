@@ -860,6 +860,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             instance.locRelaunched = false; instance.locDialogTaps = 0;
             instance.locSearchStep = 0;
             instance.netStart = 0; instance.netSince = 0; instance.netBusyUntil = 0;
+            instance.netWallStart = 0; instance.netTaps = 0;
+            java.util.Arrays.fill(instance.netBefore, "");
+            java.util.Arrays.fill(instance.netSkip, "");
+            instance.locWallStart = 0; instance.locBefore = "";
             instance.netPhase = 0; instance.netSeq = 0; instance.netDone = false;
             instance.netQsSwiped = false; instance.netSeqOpened = false;
             java.util.Arrays.fill(instance.netQsTried, false);
@@ -917,6 +921,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private boolean locRelaunched = false;
     private int locDialogTaps = 0;
     private int locSearchStep = 0;
+    private long locWallStart = 0;
+    private String locBefore = "";
     // (v4.9.50) Same per-job state for a generic settings switch.
     private long ssSince = 0;
     private boolean ssLogged = false;
@@ -1444,7 +1450,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         clearPending();
         clearLocPanelFlag();
         if (wantOn && locWasOff) {
-            locDiag("turned ON by auto-tap ✓");
+            locDiag("location " + locBefore + " -> ON by auto-tap ✓");
             logToChat("BLACK MASK", "লোকেশন নিজে অন করলাম।");
         } else if (!wantOn) {
             locDiag("turned OFF by auto-tap ✓");
@@ -1488,6 +1494,17 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             locWasOff = !isLocationOnNow();
             locSince = now;
             locJobStart = now;
+            locWallStart = System.currentTimeMillis();
+            locBefore = isLocationOnNow() ? "ON" : "OFF";
+        }
+        if (NetworkAutoOn.cancelledSince(this, locWallStart)) {
+            // Owner stop (v4.9.91): no more taps, screen returned.
+            locDone = true;
+            clearPending(); clearLocPanelFlag();
+            locDiag("cancelled by owner, location " + locBefore
+                    + " -> " + (isLocationOnNow() ? "ON" : "OFF"));
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
         }
         // Keep the PIN gate from locking mid-job (its panel window
         // was 20s; the routes can legitimately take longer).
@@ -1555,6 +1572,21 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             if (sw != null) {
                 final Rect swRect = new Rect();
                 sw.getBoundsInScreen(swRect);
+                // v4.9.91 inversion guard: a switch already showing
+                // the desired state is NEVER tapped, even if the
+                // provider reading disagrees (lag/OEM misread).
+                // v4.9.89 gesture-tapped it anyway and turned
+                // Location OFF. Wait, re-read, else next route.
+                if (sw.isCheckable() && sw.isChecked() == wantOn) {
+                    locRoute = "switch already correct - not tapped";
+                    locBusyUntil = now + 2200;
+                    handler.postDelayed(() -> {
+                        locBusyUntil = 0;
+                        if (isLocationOnNow() == wantOn) locSuccess(wantOn);
+                        else nextLocRoute(wantOn);
+                    }, 2000);
+                    return;
+                }
                 final boolean clicked = sw.isCheckable() && sw.isChecked() != wantOn;
                 if (clicked) sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 if (locPhase == 0) locRoute = clicked ? "settings switch" : "settings gesture";
@@ -1581,7 +1613,19 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
 
         if (locPhase == 1 && !locQsTapped) {
-            AccessibilityNodeInfo tile = findRowAny(root, LOCATION_LABELS);
+            AccessibilityNodeInfo tile = findStrictTile(root, LOCATION_LABELS, 3);
+            if (tile != null && tileState(tile) == (wantOn ? 1 : 0)) {
+                // Tile already shows desired state: never tap it.
+                locQsTapped = true;
+                locRoute = "tile already correct - not tapped";
+                locBusyUntil = now + 1500;
+                handler.postDelayed(() -> {
+                    locBusyUntil = 0;
+                    if (isLocationOnNow() == wantOn) locSuccess(wantOn);
+                    else nextLocRoute(wantOn);
+                }, 1300);
+                return;
+            }
             if (tile != null) {
                 locQsTapped = true;
                 locRoute = "quick-settings tile";
@@ -1618,7 +1662,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
 
         if (locPhase == 0 && !locRowTapped) {
-            AccessibilityNodeInfo row = findRowAny(root, LOCATION_LABELS);
+            AccessibilityNodeInfo row = findStrictTile(root, LOCATION_LABELS, 3);
             if (row != null) {
                 locRowTapped = true;
                 locRoute = "settings row";
@@ -1742,15 +1786,30 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private boolean netDone = false, netQsSwiped = false, netSeqOpened = false;
     private final boolean[] netQsTried = new boolean[4];
     private final String[] netRoute = {"", "", "", ""};
+    private final String[] netBefore = {"", "", "", ""};
+    private final String[] netSkip = {"", "", "", ""};
+    private long netWallStart = 0;
+    private int netTaps = 0;
     private String netLastLabel = "";
 
-    private boolean netNeeds(int r) {
+    /** Actual radio state: 1 on, 0 off, -1 unknown. */
+    private int radioState(int r) {
         switch (r) {
-            case 0: return NetworkAutoOn.isAirplaneOn(this);
-            case 1: return !NetworkAutoOn.isDataOn(this);
-            case 2: return !NetworkAutoOn.isWifiOn(this);
-            default: return !isLocationOnNow();
+            case 0: return NetworkAutoOn.isAirplaneOn(this) ? 1 : 0;
+            case 1: return NetworkAutoOn.dataState(this);
+            case 2: return NetworkAutoOn.wifiState(this);
+            default: return isLocationOnNow() ? 1 : 0;
         }
+    }
+    private int radioWant(int r) { return r == 0 ? 0 : 1; }
+    /** Needs work ONLY when state is confidently wrong (v4.9.91).
+     * Unknown state never causes a tap - safe default. */
+    private boolean netNeeds(int r) {
+        int st = radioState(r);
+        return st != -1 && st != radioWant(r);
+    }
+    private String stateWord(int st) {
+        return st == 1 ? "ON" : st == 0 ? "OFF" : "unknown";
     }
     private String[] netLabels(int r) {
         switch (r) {
@@ -1768,41 +1827,204 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         return null;
     }
 
+    /** Strict QS tile (v4.9.91): tile-sized clickable whose own or
+     * direct-child text/description carries the label, and which
+     * carries no OTHER radio's label. v4.9.90's subtree search
+     * could return a whole QS row container (height < 25% screen)
+     * and tap its centre - an arbitrary neighbouring tile. */
+    private AccessibilityNodeInfo findStrictTile(AccessibilityNodeInfo root,
+                                                 String[] labels, int radio) {
+        float w = getResources().getDisplayMetrics().widthPixels;
+        float h = getResources().getDisplayMetrics().heightPixels;
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        Rect b = new Rect();
+        while (!q.isEmpty() && seen < 400) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            if (n.isClickable()) {
+                n.getBoundsInScreen(b);
+                if (b.width() > 0 && b.width() <= w * 0.55f
+                        && b.height() > 0 && b.height() <= h * 0.18f) {
+                    String hay = shallowText(n);
+                    for (String label : labels) {
+                        if (hay.contains(label)) {
+                            if (!hasOtherRadioLabel(hay, radio)) {
+                                netLastLabel = label;
+                                return n;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        return null;
+    }
+
+    private boolean hasOtherRadioLabel(String hay, int radio) {
+        String[][] all = {NET_AIRPLANE_LABELS, NET_DATA_LABELS,
+                NET_WIFI_LABELS, LOCATION_LABELS};
+        for (int r = 0; r < 4; r++) {
+            if (r == radio) continue;
+            for (String l : all[r]) {
+                // "internet" alone is the data panel tile, not proof
+                // of another radio; skip the vaguest labels.
+                if (l.equals("internet") || l.equals("gps")
+                        || l.equals("location") || l.equals("स्थिति")) continue;
+                if (hay.contains(l)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Own + direct-child text/description, lowercased. */
+    private String shallowText(AccessibilityNodeInfo n) {
+        StringBuilder sb = new StringBuilder();
+        if (n.getText() != null) sb.append(n.getText()).append(' ');
+        if (n.getContentDescription() != null)
+            sb.append(n.getContentDescription()).append(' ');
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c == null) continue;
+            if (c.getText() != null) sb.append(c.getText()).append(' ');
+            if (c.getContentDescription() != null)
+                sb.append(c.getContentDescription()).append(' ');
+        }
+        return sb.toString().toLowerCase(Locale.ENGLISH);
+    }
+
+    /** Tile/row shown state: 1 on, 0 off, -1 not shown. Reads
+     * checked/selected semantics and explicit On/Off words in the
+     * description (e.g. "Wi-Fi, On"). */
+    private int tileState(AccessibilityNodeInfo n) {
+        try {
+            if (n.isCheckable()) return n.isChecked() ? 1 : 0;
+            String hay = shallowText(n);
+            if (hay.contains(", on") || hay.endsWith(" on")
+                    || hay.contains(" চালু") || hay.contains(" चालू")
+                    || hay.contains(": on")) return 1;
+            if (hay.contains(", off") || hay.endsWith(" off")
+                    || hay.contains(" বন্ধ") || hay.contains(" बंद")
+                    || hay.contains(": off")) return 0;
+            if (n.isSelected()) return 1;
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
+    private boolean netCancelled() {
+        return NetworkAutoOn.cancelledSince(this, netWallStart);
+    }
+
+    private void abortNet(String why) {
+        if (netDone) return;
+        netDone = true;
+        getSharedPreferences("jarvis", MODE_PRIVATE).edit()
+                .remove("net_job_until").apply();
+        String[] names = {"aeroplane", "data", "wifi", "location"};
+        StringBuilder sb = new StringBuilder(why).append(": ");
+        for (int r = 0; r < 4; r++) {
+            if (r > 0) sb.append(", ");
+            sb.append(names[r]).append(' ').append(netBefore[r])
+                    .append(" -> ").append(stateWord(radioState(r)));
+        }
+        NetworkAutoOn.diag(this, sb.toString());
+        clearPending();
+        performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
     private void handleNetworkJob(AccessibilityNodeInfo root) {
         long now = SystemClock.uptimeMillis();
         if (netStart == 0) {
             netStart = now; netSince = now;
+            netWallStart = System.currentTimeMillis();
+            for (int r = 0; r < 4; r++)
+                netBefore[r] = stateWord(radioState(r));
+            NetworkAutoOn.diag(this, "start: aeroplane " + netBefore[0]
+                    + ", data " + netBefore[1] + ", wifi " + netBefore[2]
+                    + ", location " + netBefore[3]);
             performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
             netBusyUntil = now + 1500;
             handler.postDelayed(() -> netBusyUntil = 0, 1500);
             return;
         }
         if (netDone) return;
+        if (netCancelled()) { abortNet("cancelled by owner"); return; }
         if (!netNeeds(0) && !netNeeds(1) && !netNeeds(2) && !netNeeds(3)) {
             finishNet(false); return;
         }
         if (now - netStart > 50000) { finishNet(netNeeds(3)); return; }
         if (now < netBusyUntil) return;
+        if (netTaps >= 6) { finishNet(netNeeds(3)); return; }
+
+        // User took the screen back / unexpected app in front:
+        // stop tapping at once (v4.9.91 owner control).
+        CharSequence pkgCs = root.getPackageName();
+        String pkg = pkgCs == null ? "" : pkgCs.toString();
+        boolean expected = pkg.contains("systemui")
+                || pkg.contains("settings")
+                || pkg.contains("securitycenter")
+                || pkg.contains("coloros") || pkg.contains("oplus");
+        if (!expected && now - netStart > 4000) {
+            abortNet("stopped - screen changed");
+            return;
+        }
 
         if (netPhase == 0) {
-            // Quick-settings tiles, aeroplane first (it blocks the rest).
+            // Aeroplane first and ALONE: data/wifi readings under
+            // aeroplane mode are unknown, so nothing else is
+            // tapped until it is off and states settle (v4.9.91).
             for (int r = 0; r < 4; r++) {
+                if (netNeeds(0) && r != 0) continue;
                 if (!netNeeds(r) || netQsTried[r]) continue;
-                AccessibilityNodeInfo tile = findRowLabel(root, netLabels(r));
+                AccessibilityNodeInfo tile =
+                        findStrictTile(root, netLabels(r), r);
                 if (tile == null) continue;
                 final int radio = r;
-                // "Internet" tile only opens the panel with the real
-                // switches - don't mark data tried for that tap.
+                int shown = tileState(tile);
+                if (shown == radioWant(r)) {
+                    // Tile already shows desired state while system
+                    // reading disagrees: NEVER tap (inversion).
+                    netQsTried[r] = true;
+                    netSkip[r] = "tile already correct - not tapped";
+                    continue;
+                }
                 boolean panelOnly = radio == 1 && (netLastLabel.equals("internet")
                         || netLastLabel.equals("ইন্টারনেট") || netLastLabel.equals("इंटरनेट"));
                 if (!panelOnly) netQsTried[r] = true;
                 Rect rect = new Rect(); tile.getBoundsInScreen(rect);
-                netBusyUntil = now + 2000;
+                final int preState = radioState(r);
+                netTaps++;
+                netBusyUntil = now + 2200;
                 tapAt(rect.centerX(), rect.centerY());
                 handler.postDelayed(() -> {
                     netBusyUntil = 0;
-                    if (!netNeeds(radio)) netRoute[radio] = "quick-settings tile";
-                }, 1800);
+                    if (netCancelled() || netDone) return;
+                    int post = radioState(radio);
+                    if (post == radioWant(radio)) {
+                        netRoute[radio] = panelOnly
+                                ? "internet panel" : "quick-settings tile";
+                        if (radio == 0) {
+                            // Let radios settle, then re-read fresh.
+                            netSince = SystemClock.uptimeMillis();
+                            netBusyUntil = netSince + 3500;
+                            handler.postDelayed(() -> netBusyUntil = 0, 3500);
+                        }
+                    } else if (preState == radioWant(radio)
+                            && post != -1 && post != radioWant(radio)
+                            && netTaps < 6) {
+                        // Went the wrong way: tap back once, stop.
+                        netTaps++;
+                        tapAt(rect.centerX(), rect.centerY());
+                        netSkip[radio] = "went wrong way - tapped back";
+                    }
+                }, 2000);
                 return;
             }
             boolean anyLeft = false;
@@ -1832,7 +2054,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
 
         if (netPhase == 1) {
-            // Settings-switch fallback, one radio at a time.
+            // Settings-switch fallback, one radio at a time. Only a
+            // switch whose checked state is confidently wrong is
+            // clicked; already-correct or unreadable = no tap.
             while (netSeq < 3 && !netNeeds(netSeq)) netSeq++;
             if (netSeq >= 3) { finishNet(netNeeds(3)); return; }
             final int radio = netSeq;
@@ -1856,10 +2080,26 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             if (sw != null) {
                 Rect rect = new Rect(); sw.getBoundsInScreen(rect);
                 boolean wantOn = radio != 0;
-                if (sw.isCheckable() && sw.isChecked() != wantOn) {
-                    sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                } else {
+                if (sw.isCheckable() && sw.isChecked() == wantOn) {
+                    netSkip[radio] = "switch already correct - not tapped";
+                    netSeq++; netSeqOpened = false; netSince = now;
+                    return;
+                }
+                if (!sw.isCheckable()) {
+                    // Unreadable switch: only gesture-tap when the
+                    // row text explicitly shows the wrong state.
+                    AccessibilityNodeInfo parent = sw.getParent();
+                    int shown = parent != null ? tileState(parent) : -1;
+                    if (shown != (wantOn ? 0 : 1)) {
+                        netSkip[radio] = "switch state unknown - not tapped";
+                        netSeq++; netSeqOpened = false; netSince = now;
+                        return;
+                    }
+                    netTaps++;
                     tapAt(rect.centerX(), rect.centerY());
+                } else {
+                    netTaps++;
+                    sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 }
                 netBusyUntil = now + 2200;
                 handler.postDelayed(() -> {
@@ -1870,6 +2110,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 return;
             }
             if (now - netSince > 7000) {
+                netSkip[radio] = "switch not found - not tapped";
                 netSeq++; netSeqOpened = false; netSince = now;
             }
         }
@@ -1880,12 +2121,17 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         netDone = true;
         getSharedPreferences("jarvis", MODE_PRIVATE).edit()
                 .remove("net_job_until").apply();
-        String[] names = {"aeroplane off", "data on", "wifi on", "location on"};
+        String[] names = {"aeroplane", "data", "wifi", "location"};
         StringBuilder sb = new StringBuilder();
         for (int r = 0; r < 4; r++) {
             if (r > 0) sb.append(", ");
-            sb.append(names[r]).append(netNeeds(r) ? " FAILED" : " ✓");
+            int post = radioState(r);
+            sb.append(names[r]).append(' ').append(netBefore[r])
+                    .append(" -> ").append(stateWord(post))
+                    .append(post == radioWant(r) ? " ✓" : " FAILED");
             if (!netRoute[r].isEmpty()) sb.append(" (").append(netRoute[r]).append(")");
+            else if (!netSkip[r].isEmpty()) sb.append(" (").append(netSkip[r]).append(")");
+            else if (post == -1) sb.append(" (state unknown - not tapped)");
         }
         NetworkAutoOn.diag(this, sb.toString());
         boolean locked = false;
@@ -1894,7 +2140,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     getSystemService(Context.KEYGUARD_SERVICE);
             locked = km != null && km.isKeyguardLocked();
         } catch (Exception ignored) {}
-        if (chainLocation && netNeeds(3) && !locked) {
+        if (chainLocation && netNeeds(3) && !locked
+                && !netCancelled()) {
             // Hand Location to the proven location job (v4.9.89).
             setPendingAction(this, ACTION_LOCATION_ON);
             launchLocationSettings(this);
@@ -1909,7 +2156,6 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             AlertSender.trySendQueued(this);
         }, 3000);
     }
-
 
     // ---------- WhatsApp alert send (v4.9.90) ----------
     // Arif's explicit exception for THIS feature only: thief photo /

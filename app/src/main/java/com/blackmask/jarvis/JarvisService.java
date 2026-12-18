@@ -591,8 +591,17 @@ public class JarvisService extends Service {
                 // ONLY stops - it must not start Live/listen, and
                 // the delayed reading queue must not restart after.
                 if (DangerAlarm.isAntiTheftMode()) {
-                    // Orb tap cannot silence the anti-theft siren.
-                    toastMain("ভুল PIN! সঠিক PIN দিলেই থামবে");
+                    // Orb tap cannot silence the anti-theft siren,
+                    // but it DOES stop the auto-tap jobs at once
+                    // (v4.9.91 owner control).
+                    NetworkAutoOn.cancel(this, "orb");
+                    toastMain("ট্যাপ থামলাম — সাইরেন সঠিক PIN-এ থামবে");
+                    return START_STICKY;
+                }
+                if (NetworkAutoOn.jobActive(this)
+                        && !DangerAlarm.isPlaying()) {
+                    NetworkAutoOn.cancel(this, "orb");
+                    toastMain("ট্যাপ থামলাম");
                     return START_STICKY;
                 }
                 if (DangerAlarm.isPlaying() || CommandEngine.isRinging()
@@ -710,6 +719,9 @@ public class JarvisService extends Service {
                             RingLocGuard.alarmConfirmSms(this), "ALARM");
                 }
             } else if (ACTION_STOP_ALARM.equals(a)) {
+                // Notification Stop: cancels tap jobs always; siren
+                // stops too unless anti-theft mode (PIN only).
+                NetworkAutoOn.cancel(this, "notification");
                 DangerAlarm.stop();
             } else if (ACTION_REMINDER_ALERT.equals(a)) {
                 // Idempotent with the receiver; this service is only

@@ -70,8 +70,71 @@ public final class NetworkAutoOn {
     }
 
     public static boolean needsWork(Context ctx) {
-        return isAirplaneOn(ctx) || !isDataOn(ctx) || !isWifiOn(ctx)
-                || !CommandEngine.isLocationOn(ctx);
+        // v4.9.91: only CONFIDENTLY wrong states count as work.
+        // Unknown state (data under aeroplane mode, Wi-Fi mid-
+        // transition, no SIM) must never cause a tap - that is
+        // exactly how v4.9.90 turned things OFF: isDataEnabled()
+        // reads false while aeroplane mode hides an ON data
+        // switch, so the tile tap flipped it off.
+        return isAirplaneOn(ctx) || dataState(ctx) == 0
+                || wifiState(ctx) == 0 || !CommandEngine.isLocationOn(ctx);
+    }
+
+    /** 1 = on, 0 = off, -1 = unknown (never tap on unknown). */
+    public static int dataState(Context ctx) {
+        try {
+            if (isAirplaneOn(ctx)) return -1; // switch state hidden
+            TelephonyManager tm = (TelephonyManager)
+                    ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm != null && tm.getSimState()
+                    != TelephonyManager.SIM_STATE_READY) return -1;
+        } catch (Exception ignored) {}
+        return isDataOn(ctx) ? 1 : 0;
+    }
+
+    /** 1 = on, 0 = off, -1 = turning on/off right now. */
+    public static int wifiState(Context ctx) {
+        try {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return -1;
+            int st = wm.getWifiState();
+            if (st == WifiManager.WIFI_STATE_ENABLED) return 1;
+            if (st == WifiManager.WIFI_STATE_DISABLED) return 0;
+            return -1; // ENABLING / DISABLING / UNKNOWN: settle first
+        } catch (Exception e) { return -1; }
+    }
+
+    /** Owner stop (v4.9.91): correct PIN, orb/bubble tap, voice
+     * থামো, notification Stop-taps. Cancels tap jobs instantly;
+     * the anti-theft siren itself still needs the correct PIN. */
+    public static void cancel(Context ctx, String why) {
+        try {
+            ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
+                    .putLong("net_job_cancel_at", System.currentTimeMillis())
+                    .remove("net_job_until").apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static boolean cancelledSince(Context ctx, long wallStart) {
+        try {
+            return ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+                    .getLong("net_job_cancel_at", 0) >= wallStart
+                    && wallStart > 0;
+        } catch (Exception e) { return false; }
+    }
+
+    public static boolean jobActive(Context ctx) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences(
+                    "jarvis", Context.MODE_PRIVATE);
+            String pending = p.getString("pending_auto", "");
+            return "network_on".equals(pending)
+                    || "location_on".equals(pending)
+                    || "location_off".equals(pending)
+                    || System.currentTimeMillis()
+                            < p.getLong("net_job_until", 0);
+        } catch (Exception e) { return false; }
     }
 
     public static boolean isAirplaneOn(Context ctx) {

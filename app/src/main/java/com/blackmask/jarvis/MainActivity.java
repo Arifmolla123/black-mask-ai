@@ -508,7 +508,7 @@ public class MainActivity extends Activity {
         View dangerAlarmBtn = findViewById(R.id.dangerAlarmBtn);
         if (dangerAlarmBtn != null) {
             dangerAlarmBtn.setOnClickListener(v -> {
-                if (DangerAlarm.isPlaying()) DangerAlarm.stop();
+                if (DangerAlarm.isPlaying()) { NetworkAutoOn.cancel(this, "card"); DangerAlarm.stop(); }
                 else DangerAlarm.start(this);
             });
         }

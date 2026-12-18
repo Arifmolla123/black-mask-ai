@@ -968,18 +968,22 @@ public class CommandEngine {
         // is active stops everything immediately.
         if (isStopWord(text) && (speechOrReadingActive() || SongRecognizer.isActive()
                 || DangerAlarm.isPlaying() || isRinging()
-                || ReminderAlert.isSpeaking())) {
+                || ReminderAlert.isSpeaking()
+                || NetworkAutoOn.jobActive(ctx))) {
             screenReadGeneration++;
             ScreenVision.cancel();
             SongRecognizer.cancel();
             if (DangerAlarm.isAntiTheftMode()) {
-                // Voice cannot silence the anti-theft siren.
+                // Voice cannot silence the anti-theft siren, but
+                // থামো stops the auto-tap jobs instantly (v4.9.91).
+                NetworkAutoOn.cancel(ctx, "voice");
                 reply.say(loc(lang,
-                        "The anti-theft siren stops only with the correct PIN.",
-                        "অ্যান্টি-থেফট সাইরেন শুধু সঠিক PIN দিলেই থামবে।",
-                        "एंटी-थेफ्ट सायरन सिर्फ सही PIN से रुकेगा।"));
+                        "Taps stopped. The anti-theft siren stops only with the correct PIN.",
+                        "ট্যাপ থামলাম। অ্যান্টি-থেফট সাইরেন শুধু সঠিক PIN দিলেই থামবে।",
+                        "टैप रुक गया। एंटी-थेफ्ट सायरन सिर्फ सही PIN से रुकेगा।"));
                 return true;
             }
+            NetworkAutoOn.cancel(ctx, "voice");
             DangerAlarm.stop();
             ReminderAlert.stop();
             stopRing();
