@@ -400,6 +400,28 @@ public final class ThiefPhoto {
         }
     }
 
+    /** Internet that actually works (validated), not just a
+     * connected Wi-Fi with no internet behind it (v4.9.92). */
+    public static boolean isOnlineValidated(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network[] nets = cm.getAllNetworks();
+            for (Network n : nets) {
+                NetworkCapabilities cap = cm.getNetworkCapabilities(n);
+                if (cap != null
+                        && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return isOnline(ctx);
+        }
+    }
+
     private static ConnectivityManager.NetworkCallback netWatch;
 
     private static void watchForNet(final Context app) {

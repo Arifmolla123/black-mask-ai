@@ -786,6 +786,16 @@
                 android:textColor="#FF2A3C"
                 android:textStyle="bold" />
 
+            <Button
+                android:id="@+id/waTestBtn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_dark"
+                android:text="@string/wa_test_btn"
+                android:textColor="#FF2A3C"
+                android:textStyle="bold" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

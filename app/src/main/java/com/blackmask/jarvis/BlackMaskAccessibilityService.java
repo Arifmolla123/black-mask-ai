@@ -60,6 +60,19 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     public static final String ACTION_WA_DRAFT = "wa_draft";
 
     private static BlackMaskAccessibilityService instance;
+
+    /** Launch from the accessibility service when running: a plain
+     * background startActivity (receiver/service context) can be
+     * silently blocked by Android 10+ BAL rules, which is one way
+     * the WhatsApp alert never appeared (v4.9.92). */
+    public static void launchIntent(Context ctx, Intent i) {
+        try {
+            if (instance != null) instance.startActivity(i);
+            else ctx.startActivity(i);
+        } catch (Exception e) {
+            try { ctx.startActivity(i); } catch (Exception ignored) {}
+        }
+    }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final Handler staticHandler = new Handler(Looper.getMainLooper());
     private static Runnable pendingClearTask;
@@ -870,6 +883,7 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             java.util.Arrays.fill(instance.netRoute, "");
             instance.waAlertStart = 0; instance.waAlertBusyUntil = 0;
             instance.waAlertTaps = 0; instance.waAlertDone = false;
+            instance.waPickerStep = 0; instance.waOpenedLogged = false;
             instance.ssSince = 0; instance.ssLogged = false; instance.ssRowTapped = false; instance.ssGestureTried = false;
             if (action.startsWith(ACTION_YT_PLAY + ":") || action.startsWith(ACTION_WA_DRAFT + ":")
                     || ACTION_LOCATION_ON.equals(action) || ACTION_LOCATION_OFF.equals(action)
@@ -889,7 +903,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // Doctor navigation scroll-searches and may tap through
         // 3 levels plus a toggle - give it 60s, others 25s.
         staticHandler.postDelayed(pendingClearTask,
-                ACTION_DOCTOR_NAV.equals(action) || ACTION_NETWORK_ON.equals(action) ? 60000
+                ACTION_DOCTOR_NAV.equals(action) || ACTION_NETWORK_ON.equals(action)
+                        || ACTION_WA_ALERT.equals(action)
+                        || ACTION_WA_ALERT_TEXT.equals(action) ? 60000
                 : (ACTION_LOCATION_ON.equals(action)
                         || ACTION_LOCATION_OFF.equals(action)) ? 45000
                 : 25000);
@@ -1946,6 +1962,27 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             netWallStart = System.currentTimeMillis();
             for (int r = 0; r < 4; r++)
                 netBefore[r] = stateWord(radioState(r));
+            // v4.9.92: real internet already flowing (Wi-Fi
+            // connected / data on) - touch NO radio. Location
+            // only, via the proven location job.
+            if (ThiefPhoto.isOnlineValidated(this)) {
+                netDone = true;
+                getSharedPreferences("jarvis", MODE_PRIVATE).edit()
+                        .remove("net_job_until").apply();
+                NetworkAutoOn.diag(this,
+                        "net already on, nothing tapped (validated internet)");
+                if (netNeeds(3)) {
+                    setPendingAction(this, ACTION_LOCATION_ON);
+                    launchLocationSettings(this);
+                } else {
+                    clearPending();
+                }
+                handler.postDelayed(() -> {
+                    ThiefPhoto.checkNetReminder(this);
+                    AlertSender.trySendQueued(this);
+                }, 1500);
+                return;
+            }
             NetworkAutoOn.diag(this, "start: aeroplane " + netBefore[0]
                     + ", data " + netBefore[1] + ", wifi " + netBefore[2]
                     + ", location " + netBefore[3]);
@@ -2165,68 +2202,217 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
     private long waAlertStart = 0, waAlertBusyUntil = 0;
     private int waAlertTaps = 0;
     private boolean waAlertDone = false;
+    private int waPickerStep = 0; // 0 none, 1 searched, 2 row tapped
+    private boolean waOpenedLogged = false;
 
     private void handleWaAlert(AccessibilityNodeInfo root, boolean photo) {
         long now = SystemClock.uptimeMillis();
-        if (waAlertStart == 0) { waAlertStart = now; waAlertTaps = 0; waAlertDone = false; }
+        if (waAlertStart == 0) {
+            waAlertStart = now; waAlertTaps = 0; waAlertDone = false;
+            waPickerStep = 0; waOpenedLogged = false;
+        }
         if (waAlertDone) return;
         CharSequence pkgCs = root.getPackageName();
         String pkg = pkgCs == null ? "" : pkgCs.toString();
         if (!pkg.contains("whatsapp")) {
-            if (now - waAlertStart > 25000) waAlertFail("WhatsApp did not open");
+            if (now - waAlertStart > 45000)
+                waAlertFail("step 2/4 FAILED - WhatsApp did not open (front app: "
+                        + pkg + ")");
             return;
         }
-        // Contact picker = jid was ignored. Never tap an arbitrary
-        // chat - abort and keep the photo queued.
-        if (screenHasAny(root, new String[]{"send to", "select contact",
-                "কার কাছে পাঠাবে", "किसे भेजें"}) && waAlertTaps == 0) {
-            waAlertFail("WhatsApp opened contact picker, not the selected chat");
-            return;
+        if (!waOpenedLogged) {
+            waOpenedLogged = true;
+            AlertSender.diag(this, "step 2/4 WhatsApp opened");
         }
         if (now < waAlertBusyUntil) return;
-        AccessibilityNodeInfo send = findByDescription(root,
-                "send", "পাঠাও", "পাঠান", "भेजें", "भेजो");
-        if (send == null) send = findClickableWithText(root, "Send", 0.5f);
+
+        // Contact picker (jid ignored by this WhatsApp version -
+        // the v4.9.90 abort here is why nothing ever arrived):
+        // search the SELECTED number and tap only its exact row.
+        boolean picker = screenHasAny(root, new String[]{"send to",
+                "select contact", "কার কাছে পাঠাবে", "किसे भेजें",
+                "frequently contacted", "recent chats"});
+        AccessibilityNodeInfo send = findWaSendButton(root);
+        if (picker && send == null && waPickerStep < 2) {
+            handleWaPicker(root, now);
+            return;
+        }
+
         if (send != null) {
-            if (waAlertTaps >= 2) { waAlertFail("Send tap did not go through"); return; }
+            if (waAlertTaps >= 2) {
+                waAlertFail("step 4/4 FAILED - Send tap did not go through");
+                return;
+            }
             waAlertTaps++;
             Rect r = new Rect(); send.getBoundsInScreen(r);
-            waAlertBusyUntil = now + 3000;
+            AlertSender.diag(this, "step 3/4 Send button found, tapping ("
+                    + waAlertTaps + ")");
+            waAlertBusyUntil = now + 3500;
             tapAt(r.centerX(), r.centerY());
             handler.postDelayed(() -> {
                 waAlertBusyUntil = 0;
+                if (waAlertDone) return;
                 AccessibilityNodeInfo root2 = getRootInActiveWindow();
-                boolean stillPreview = false;
-                if (root2 != null) {
-                    try {
-                        AccessibilityNodeInfo s2 = findByDescription(root2,
-                                "send", "পাঠাও", "পাঠান", "भेजें", "भेजो");
-                        // Photo preview keeps a Send FAB; chat screen
-                        // send button sits by the message box. Caption
-                        // text visible in chat = it went.
-                        String cap = getSharedPreferences("jarvis", MODE_PRIVATE)
-                                .getString("alert_queue_caption", "");
-                        String frag = cap.length() > 18 ? cap.substring(0, 18) : cap;
-                        boolean capSeen = !frag.isEmpty()
-                                && subtreeHasText(root2, frag.toLowerCase(Locale.ENGLISH));
-                        stillPreview = s2 != null && !capSeen && photo;
-                        if (capSeen || (!photo && s2 != null)) {
-                            // text route: prefilled box empties after send;
-                            // caption in chat proves it. Photo route same.
-                            if (capSeen) { waAlertSuccess(photo); return; }
-                        }
-                        if (!photo && !capSeen && waAlertTaps >= 1
-                                && now - waAlertStart > 6000) {
-                            waAlertSuccess(photo); return;
-                        }
-                    } finally { root2.recycle(); }
-                }
-                if (!stillPreview && photo) waAlertSuccess(photo);
-                // else: poll retries the tap once (waAlertTaps < 2)
-            }, 2800);
+                if (root2 == null) return;
+                try {
+                    String cap = getSharedPreferences("jarvis", MODE_PRIVATE)
+                            .getString("alert_queue_caption", "");
+                    String frag = cap.length() > 18 ? cap.substring(0, 18) : cap;
+                    boolean capSeen = !frag.isEmpty()
+                            && subtreeHasText(root2, frag.toLowerCase(Locale.ENGLISH));
+                    boolean previewGone = findWaSendButton(root2) == null
+                            || screenHasAny(root2, new String[]{"message",
+                                    "মেসেজ", "संदेश", "type a message"});
+                    if (capSeen) {
+                        AlertSender.diag(this,
+                                "step 4/4 verified - alert text visible in chat");
+                        waAlertSuccess(photo);
+                    } else if (photo && previewGone && waAlertTaps >= 1
+                            && !screenHasAny(root2, new String[]{"send to",
+                                    "select contact"})) {
+                        AlertSender.diag(this,
+                                "step 4/4 verified - photo preview closed into chat");
+                        waAlertSuccess(photo);
+                    } else if (!photo && previewGone) {
+                        AlertSender.diag(this,
+                                "step 4/4 verified - message box cleared in chat");
+                        waAlertSuccess(photo);
+                    }
+                    // else poll retries the tap once (waAlertTaps < 2)
+                } finally { root2.recycle(); }
+            }, 3200);
             return;
         }
-        if (now - waAlertStart > 25000) waAlertFail("Send button not found");
+        if (now - waAlertStart > 45000)
+            waAlertFail("step 3/4 FAILED - Send button not found in WhatsApp");
+    }
+
+    /** Picker navigation: search selected number, tap its row only. */
+    private void handleWaPicker(AccessibilityNodeInfo root, long now) {
+        String num = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("alert_queue_current_num", "");
+        String last10 = num.length() > 10 ? num.substring(num.length() - 10) : num;
+        if (last10.length() < 10) {
+            waAlertFail("step 2/4 FAILED - picker open but no selected number stored");
+            return;
+        }
+        if (waPickerStep == 0) {
+            AccessibilityNodeInfo search = findByDescription(root,
+                    "search", "খুঁজুন", "অনুসন্ধান", "खोजें");
+            if (search != null) {
+                Rect r = new Rect(); search.getBoundsInScreen(r);
+                tapAt(r.centerX(), r.centerY());
+            }
+            waPickerStep = 1;
+            waAlertBusyUntil = now + 1500;
+            handler.postDelayed(() -> {
+                waAlertBusyUntil = 0;
+                AccessibilityNodeInfo root3 = getRootInActiveWindow();
+                boolean typed = false;
+                if (root3 != null) {
+                    try {
+                        AccessibilityNodeInfo edit = findEditable(root3);
+                        if (edit != null) {
+                            android.os.Bundle args = new android.os.Bundle();
+                            args.putCharSequence(AccessibilityNodeInfo
+                                    .ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, last10);
+                            typed = edit.performAction(
+                                    AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                        }
+                    } finally { root3.recycle(); }
+                }
+                if (typed) {
+                    AlertSender.diag(this,
+                            "step 2/4 picker - searched selected number");
+                }
+            }, 1200);
+            return;
+        }
+        // Step 1: results filtered by the number. Tap a row that
+        // shows the number, or the single result row.
+        java.util.List<AccessibilityNodeInfo> rows = new ArrayList<>();
+        AccessibilityNodeInfo exact = null;
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        float h = getResources().getDisplayMetrics().heightPixels;
+        Rect b = new Rect();
+        while (!q.isEmpty() && seen < 400) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            if (n.isClickable()) {
+                n.getBoundsInScreen(b);
+                if (b.top > h * 0.12f && b.height() > 0
+                        && b.height() <= h * 0.18f
+                        && !shallowText(n).trim().isEmpty()
+                        && !shallowText(n).contains("search")) {
+                    rows.add(n);
+                    String digits = shallowText(n).replaceAll("[^0-9]", "");
+                    if (digits.contains(last10)) exact = n;
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        AccessibilityNodeInfo target = exact != null ? exact
+                : rows.size() == 1 ? rows.get(0) : null;
+        if (target != null) {
+            Rect r = new Rect(); target.getBoundsInScreen(r);
+            waPickerStep = 2;
+            waAlertBusyUntil = now + 3000;
+            AlertSender.diag(this,
+                    "step 2/4 picker - tapping selected number row");
+            tapAt(r.centerX(), r.centerY());
+            handler.postDelayed(() -> waAlertBusyUntil = 0, 2800);
+            return;
+        }
+        if (now - waAlertStart > 30000) {
+            waAlertFail("step 2/4 FAILED - picker row for selected number not found ("
+                    + rows.size() + " rows)");
+        }
+    }
+
+    /** WhatsApp Send button: description/text exactly Send (bn/hi
+     * variants) or a view id containing "send". Never "Send to". */
+    private AccessibilityNodeInfo findWaSendButton(AccessibilityNodeInfo root) {
+        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        while (!q.isEmpty() && seen < 400) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            seen++;
+            if (n.isClickable()) {
+                String desc = n.getContentDescription() == null ? ""
+                        : n.getContentDescription().toString().trim()
+                                .toLowerCase(Locale.ENGLISH);
+                String text = n.getText() == null ? ""
+                        : n.getText().toString().trim()
+                                .toLowerCase(Locale.ENGLISH);
+                String id = "";
+                try {
+                    if (n.getViewIdResourceName() != null)
+                        id = n.getViewIdResourceName().toLowerCase(Locale.ENGLISH);
+                } catch (Exception ignored) {}
+                boolean exact = desc.equals("send") || text.equals("send")
+                        || desc.equals("পাঠাও") || text.equals("পাঠাও")
+                        || desc.equals("পাঠান") || text.equals("পাঠান")
+                        || desc.equals("भेजें") || text.equals("भेजें")
+                        || desc.equals("भेजो") || text.equals("भेजो");
+                boolean idSend = id.contains(":id/send")
+                        || id.endsWith("/send") || id.contains("send_button")
+                        || id.contains("fab_send");
+                if ((exact || idSend) && !desc.startsWith("send to")) return n;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) q.add(c);
+            }
+        }
+        return null;
     }
 
     private void waAlertSuccess(boolean photo) {

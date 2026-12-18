@@ -445,6 +445,17 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(this, ThiefPhotoActivity.class)); }
             catch (Exception ignored) {}
         });
+        // WhatsApp route test (v4.9.92): verify delivery to the
+        // selected anti-theft/SOS number without a wrong PIN.
+        Button waTestBtn = findViewById(R.id.waTestBtn);
+        if (waTestBtn != null) {
+            waTestBtn.setOnClickListener(v -> {
+                boolean ok = AlertSender.sendTest(this);
+                Toast.makeText(this, getString(ok
+                        ? R.string.wa_test_sent : R.string.wa_test_failed),
+                        Toast.LENGTH_LONG).show();
+            });
+        }
         // No secure screen lock? The lock screen is only a swipe screen
         // then, and a thief can dismiss it - send the user to set one.
         Button lockBtn = findViewById(R.id.antitheftLockBtn);

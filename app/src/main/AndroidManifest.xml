@@ -32,6 +32,7 @@
 
     <!-- Let the app see other launchable apps (Android 11+ hides them by default). -->
     <queries>
+        <package android:name="com.whatsapp" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

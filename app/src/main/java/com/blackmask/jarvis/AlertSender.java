@@ -1,5 +1,6 @@
 package com.blackmask.jarvis;
 
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -69,7 +70,7 @@ public final class AlertSender {
      * SMS is the fallback and must never be skipped. */
     public static boolean smsAllowed(Context ctx) {
         if (!"whatsapp".equals(route(ctx))) return true;
-        return !ThiefPhoto.isOnline(ctx) || !whatsappInstalled(ctx);
+        return !ThiefPhoto.isOnlineValidated(ctx) || !whatsappInstalled(ctx);
     }
 
     public static boolean whatsappInstalled(Context ctx) {
@@ -81,8 +82,13 @@ public final class AlertSender {
 
     /** Queue a thief photo for WhatsApp delivery to selected number. */
     public static void enqueuePhoto(Context ctx, File photo, String caption) {
+        enqueuePhoto(ctx, photo, caption, false);
+    }
+
+    public static void enqueuePhoto(Context ctx, File photo, String caption,
+                                    boolean force) {
         try {
-            if (!whatsappAllowed(ctx)) {
+            if (!force && !whatsappAllowed(ctx)) {
                 diag(ctx.getApplicationContext(),
                         "SMS route selected - photo stays in app, SMS alert sent");
                 return;
@@ -94,8 +100,10 @@ public final class AlertSender {
                     .putString("alert_queue_nums",
                             String.join(",", recipients(app)))
                     .putLong("alert_queue_time", System.currentTimeMillis())
+                    .putInt("alert_retry_count", 0)
                     .apply();
-            diag(app, "queued - thief photo waiting to send");
+            diag(app, "queued - thief photo for " + recipients(app).size()
+                    + " selected number(s), route=" + route(app));
             new Handler(Looper.getMainLooper()).postDelayed(
                     () -> trySendQueued(app), 2500);
         } catch (Exception ignored) {}
@@ -149,15 +157,17 @@ public final class AlertSender {
                 diag(app, "queued - WhatsApp not installed, SMS fallback sent");
                 return;
             }
-            if (!ThiefPhoto.isOnline(app)) {
-                diag(app, "queued - no net yet, will send when net returns");
+            if (!ThiefPhoto.isOnlineValidated(app)) {
+                diag(app, "queued - no validated internet yet, will send when net returns");
                 watchForNet(app);
                 return;
             }
             // Never fight a running network auto-on job for the
             // accessibility pending slot; it calls us when done.
             String pend = p.getString("pending_auto", "");
-            if (BlackMaskAccessibilityService.ACTION_NETWORK_ON.equals(pend)) {
+            if (BlackMaskAccessibilityService.ACTION_NETWORK_ON.equals(pend)
+                    || BlackMaskAccessibilityService.ACTION_LOCATION_ON.equals(pend)) {
+                diag(app, "queued - waiting for network/location job to finish");
                 new Handler(Looper.getMainLooper()).postDelayed(
                         () -> trySendQueued(app), 8000);
                 return;
@@ -167,18 +177,29 @@ public final class AlertSender {
                 return;
             }
             String caption = p.getString("alert_queue_caption", "");
+            Uri uri = ThiefPhotoProvider.uriFor(photo);
+            // Explicit grant + ClipData: FLAG_GRANT alone does not
+            // always reach WhatsApp's media reader for EXTRA_STREAM
+            // from a background start (v4.9.92 root-cause fix).
+            try {
+                app.grantUriPermission("com.whatsapp", uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("image/jpeg");
             i.setPackage("com.whatsapp");
-            i.putExtra(Intent.EXTRA_STREAM, ThiefPhotoProvider.uriFor(photo));
+            i.putExtra(Intent.EXTRA_STREAM, uri);
             i.putExtra(Intent.EXTRA_TEXT, caption);
             i.putExtra("jid", num + "@s.whatsapp.net");
+            i.setClipData(ClipData.newUri(app.getContentResolver(),
+                    "thief photo", uri));
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
+            p.edit().putString("alert_queue_current_num", num).apply();
             BlackMaskAccessibilityService.setPendingAction(app,
                     BlackMaskAccessibilityService.ACTION_WA_ALERT);
-            app.startActivity(i);
-            diag(app, "sending on WhatsApp to selected anti-theft/SOS number…");
+            diag(app, "step 1/4 launching WhatsApp photo share to selected number…");
+            BlackMaskAccessibilityService.launchIntent(app, i);
         } catch (Exception e) {
             diag(ctx.getApplicationContext(),
                     "queued - WhatsApp open failed (" + e.getClass().getSimpleName() + ")");
@@ -188,16 +209,36 @@ public final class AlertSender {
     /** Location-only alert text on WhatsApp to the selected number.
      * Only when net is on; SMS fallback already went otherwise. */
     public static void sendText(Context ctx, String text) {
+        sendText(ctx, text, false);
+    }
+
+    public static boolean sendText(Context ctx, String text, boolean force) {
         try {
             final Context app = ctx.getApplicationContext();
             java.util.List<String> rcpts = recipients(app);
-            if (!whatsappAllowed(app) || rcpts.isEmpty() || !whatsappInstalled(app)
-                    || !ThiefPhoto.isOnline(app)
-                    || !BlackMaskAccessibilityService.isEnabled(app)) return;
+            if (rcpts.isEmpty()) {
+                diag(app, "FAILED - no anti-theft/SOS number selected");
+                return false;
+            }
+            if (!whatsappInstalled(app)) {
+                diag(app, "FAILED - WhatsApp not installed");
+                return false;
+            }
+            if (!ThiefPhoto.isOnlineValidated(app)) {
+                diag(app, "queued - no validated internet for WhatsApp text");
+                watchForNet(app);
+                return false;
+            }
+            if (!BlackMaskAccessibilityService.isEnabled(app)) {
+                diag(app, "FAILED - auto-tap off, cannot tap WhatsApp Send");
+                return false;
+            }
+            if (!force && !whatsappAllowed(app)) return false;
             SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
-            if (!p.getString("alert_queue_photo", "").isEmpty()) return; // photo first
+            if (!force && !p.getString("alert_queue_photo", "").isEmpty()) return false;
             String num = rcpts.get(0);
             p.edit().putString("alert_queue_caption", text)
+                    .putString("alert_queue_current_num", num)
                     .putString("alert_queue_nums", String.join(",", rcpts)).apply();
             Intent i = new Intent(Intent.ACTION_VIEW,
                     Uri.parse("https://wa.me/" + num + "?text=" + Uri.encode(text)));
@@ -205,9 +246,41 @@ public final class AlertSender {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             BlackMaskAccessibilityService.setPendingAction(app,
                     BlackMaskAccessibilityService.ACTION_WA_ALERT_TEXT);
-            app.startActivity(i);
-            diag(app, "sending location on WhatsApp to selected anti-theft/SOS number…");
-        } catch (Exception ignored) {}
+            diag(app, "step 1/4 opening WhatsApp chat (wa.me) to selected number…");
+            BlackMaskAccessibilityService.launchIntent(app, i);
+            return true;
+        } catch (Exception e) {
+            diag(ctx.getApplicationContext(),
+                    "FAILED - WhatsApp text open failed (" + e.getClass().getSimpleName() + ")");
+            return false;
+        }
+    }
+
+    /** Settings test button (v4.9.92): verify the WhatsApp route
+     * without a wrong PIN. Uses the latest thief photo if one
+     * exists (tests the photo route), else a test text. */
+    public static boolean sendTest(Context ctx) {
+        try {
+            final Context app = ctx.getApplicationContext();
+            if (recipients(app).isEmpty()) {
+                diag(app, "test FAILED - select an anti-theft/SOS number first");
+                return false;
+            }
+            String caption = RingLocGuard.t(app,
+                    "Black Mask AI test: WhatsApp alert route is working.",
+                    "Black Mask AI টেস্ট: WhatsApp সতর্ক রাস্তা কাজ করছে।",
+                    "Black Mask AI टेस्ट: WhatsApp अलर्ट रास्ता काम कर रहा है।");
+            java.util.List<File> photos = ThiefPhoto.listPhotos(app);
+            if (!photos.isEmpty()) {
+                diag(app, "test - sending latest thief photo on WhatsApp…");
+                enqueuePhoto(app, photos.get(0), caption, true);
+                return true;
+            }
+            diag(app, "test - sending WhatsApp test message…");
+            return sendText(app, caption, true);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Accessibility verified the Send tap landed. */
@@ -222,7 +295,8 @@ public final class AlertSender {
                 if (rest.length() > 0) rest.append(",");
                 rest.append(parts[i]);
             }
-            diag(app, "sent ✓ on WhatsApp to selected anti-theft/SOS number"
+            p.edit().putInt("alert_retry_count", 0).apply();
+            diag(app, "sent ✓ verified on WhatsApp to selected anti-theft/SOS number"
                     + (rest.length() > 0 ? ", next number…" : ""));
             if (rest.length() > 0) {
                 p.edit().putString("alert_queue_nums", rest.toString()).apply();
@@ -247,21 +321,33 @@ public final class AlertSender {
             SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
             String text = p.getString("alert_queue_caption", "");
             String nums = p.getString("alert_queue_nums", "");
-            if (text.isEmpty() || nums.isEmpty() || !ThiefPhoto.isOnline(app)) return;
+            if (text.isEmpty() || nums.isEmpty() || !ThiefPhoto.isOnlineValidated(app)) return;
             String num = nums.split(",")[0];
+            p.edit().putString("alert_queue_current_num", num).apply();
             Intent i = new Intent(Intent.ACTION_VIEW,
                     Uri.parse("https://wa.me/" + num + "?text=" + Uri.encode(text)));
             i.setPackage("com.whatsapp");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             BlackMaskAccessibilityService.setPendingAction(app,
                     BlackMaskAccessibilityService.ACTION_WA_ALERT_TEXT);
-            app.startActivity(i);
+            diag(app, "step 1/4 opening WhatsApp chat to next selected number…");
+            BlackMaskAccessibilityService.launchIntent(app, i);
         } catch (Exception ignored) {}
     }
 
     public static void onFailed(Context ctx, String why) {
-        diag(ctx.getApplicationContext(), "queued - " + why);
-        watchForNet(ctx.getApplicationContext());
+        final Context app = ctx.getApplicationContext();
+        SharedPreferences p = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
+        int tries = p.getInt("alert_retry_count", 0);
+        boolean photoQueued = !p.getString("alert_queue_photo", "").isEmpty();
+        diag(app, "queued - " + why + (photoQueued && tries < 2
+                ? " (retry " + (tries + 1) + "/2 in 20s)" : ""));
+        watchForNet(app);
+        if (photoQueued && tries < 2) {
+            p.edit().putInt("alert_retry_count", tries + 1).apply();
+            new Handler(Looper.getMainLooper()).postDelayed(
+                    () -> trySendQueued(app), 20000);
+        }
     }
 
     static void diag(Context app, String msg) {
