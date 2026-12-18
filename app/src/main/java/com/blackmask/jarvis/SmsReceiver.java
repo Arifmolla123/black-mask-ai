@@ -106,7 +106,7 @@ public class SmsReceiver extends BroadcastReceiver {
             }
             if ("stop".equals(cmd)) {
                 CommandEngine.stopRingIfTrusted(context, sender);
-                if (CommandEngine.isTrustedSender(context, sender)) DangerAlarm.stop();
+                if (CommandEngine.isTrustedSender(context, sender)) DangerAlarm.stopAntiTheft();
                 return;
             }
             // OTP auto-copy.

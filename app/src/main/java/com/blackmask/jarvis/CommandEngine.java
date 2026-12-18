@@ -972,6 +972,14 @@ public class CommandEngine {
             screenReadGeneration++;
             ScreenVision.cancel();
             SongRecognizer.cancel();
+            if (DangerAlarm.isAntiTheftMode()) {
+                // Voice cannot silence the anti-theft siren.
+                reply.say(loc(lang,
+                        "The anti-theft siren stops only with the correct PIN.",
+                        "অ্যান্টি-থেফট সাইরেন শুধু সঠিক PIN দিলেই থামবে।",
+                        "एंटी-थेफ्ट सायरन सिर्फ सही PIN से रुकेगा।"));
+                return true;
+            }
             DangerAlarm.stop();
             ReminderAlert.stop();
             stopRing();
@@ -3991,9 +3999,9 @@ public class CommandEngine {
                     .putLong("loc_panel_open", System.currentTimeMillis()).apply();
             BlackMaskAccessibilityService.setPendingAction(ctx,
                     BlackMaskAccessibilityService.ACTION_LOCATION_ON);
-            Intent i = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
+            // Launch via the accessibility service (v4.9.89):
+            // background starts from SOS/LOC can be silently blocked.
+            BlackMaskAccessibilityService.launchLocationSettings(ctx);
         } catch (Exception ignored) {}
     }
 
@@ -4006,9 +4014,7 @@ public class CommandEngine {
                     .putLong("loc_panel_open", System.currentTimeMillis()).apply();
             BlackMaskAccessibilityService.setPendingAction(ctx,
                     BlackMaskAccessibilityService.ACTION_LOCATION_OFF);
-            Intent i = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
+            BlackMaskAccessibilityService.launchLocationSettings(ctx);
         } catch (Exception ignored) {}
     }
 
@@ -4017,11 +4023,26 @@ public class CommandEngine {
         try {
             LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
             if (lm == null) return false;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                return lm.isLocationEnabled();
+            }
             return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
                     || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** Last location turn-on result for Tools/Chat/check page. */
+    public static void locDiag(Context ctx, String msg) {
+        try {
+            String stamp = new SimpleDateFormat("HH:mm", Locale.getDefault())
+                    .format(new Date());
+            ctx.getSharedPreferences("context", Context.MODE_PRIVATE).edit()
+                    .putString("diag_last_location", stamp + " " + msg).apply();
+            JarvisService.logLine(ctx, "BLACK MASK",
+                    "📍 Location check: " + msg);
+        } catch (Exception ignored) {}
     }
 
     /** Outcome of the location auto-on attempt (v4.9.71), so SOS /
@@ -4052,15 +4073,21 @@ public class CommandEngine {
         try {
             if (isLocationOn(ctx)) { cb.onReady(LOC_ALREADY_ON); return false; }
             KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) { cb.onReady(LOC_LOCKED); return false; }
+            if (km != null && km.isKeyguardLocked()) {
+                locDiag(ctx, "FAILED - phone locked, cannot tap (route: none)");
+                cb.onReady(LOC_LOCKED); return false;
+            }
             if (!BlackMaskAccessibilityService.isEnabled(ctx)) {
+                locDiag(ctx, "FAILED - auto-tap off (route: none)");
                 cb.onReady(LOC_NO_AUTOTAP); return false;
             }
             ensureLocationOn(ctx);
             new Thread(() -> {
                 String outcome = LOC_FAILED;
                 try {
-                    long deadline = System.currentTimeMillis() + 14000;
+                    // Routes can take ~20s (settings -> QS -> search);
+                    // the old 14s poll gave up before they finished.
+                    long deadline = System.currentTimeMillis() + 24000;
                     while (System.currentTimeMillis() < deadline) {
                         if (isLocationOn(ctx)) { outcome = LOC_TURNED_ON; break; }
                         Thread.sleep(500);
@@ -4173,8 +4200,9 @@ public class CommandEngine {
             long now = System.currentTimeMillis();
             if (now - p.getLong("antitheft_last_alert", 0) < 60000) return;
             p.edit().putLong("antitheft_last_alert", now).apply();
-            // Ring first - the deterrent must not wait for a GPS fix.
-            startAntiTheftRing(ctx);
+            // Siren first - the deterrent must not wait for a GPS
+            // fix. Unified loud siren (v4.9.89), thief-proof stop.
+            DangerAlarm.startAntiTheft(ctx);
             withFreshLocation(ctx, 15000, outcome -> {
                 String loc = locationLink(ctx);
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
@@ -4380,6 +4408,7 @@ public class CommandEngine {
             if (!sameNumber(trusted, sender)) return;
             p.edit().putLong("antitheft_grace_until",
                     System.currentTimeMillis() + 5 * 60_000).apply();
+            DangerAlarm.stopAntiTheft();
             stopRing();
             Intent unlock = new Intent("com.blackmask.jarvis.ANTI_THEFT_UNLOCK");
             ctx.sendBroadcast(unlock);
@@ -4396,6 +4425,7 @@ public class CommandEngine {
     public static void stopRingIfTrusted(Context ctx, String sender) {
         try {
             if (!isTrustedSender(ctx, sender)) return;
+            DangerAlarm.stopAntiTheft();
             stopRing();
         } catch (Exception ignored) {}
     }

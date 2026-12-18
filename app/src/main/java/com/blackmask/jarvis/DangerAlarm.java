@@ -38,6 +38,12 @@ import android.os.Vibrator;
  */
 public class DangerAlarm {
     private static volatile boolean playing = false;
+    // Anti-theft mode (v4.9.89, Arif: wrong anti-theft PIN must play
+    // the loud dangerous siren): volume/power/orb/voice/notification
+    // Stop must NOT silence it - only the correct PIN or a trusted
+    // BLACKMASK STOP/UNLOCK SMS (stopAntiTheft) or the 5-min cap.
+    private static volatile boolean antiTheftMode = false;
+    private static Runnable volumeGuard;
     private static Thread sirenThread;
     private static AudioTrack track;
     private static Handler handler;
@@ -50,8 +56,29 @@ public class DangerAlarm {
     private static volatile boolean strobeOn = false;
 
     public static boolean isPlaying() { return playing; }
+    public static boolean isAntiTheftMode() { return antiTheftMode; }
 
     public static synchronized void start(Context ctx) {
+        startInternal(ctx, false);
+    }
+
+    /** Wrong anti-theft PIN: same unified siren, thief-proof stop. */
+    public static synchronized void startAntiTheft(Context ctx) {
+        antiTheftMode = true;
+        if (playing) {
+            if (handler != null && autoStop != null) {
+                handler.removeCallbacks(autoStop);
+                autoStop = () -> stopAntiTheft();
+                handler.postDelayed(autoStop, 5 * 60 * 1000);
+            }
+            showNotification();
+            startVolumeGuard();
+            return;
+        }
+        startInternal(ctx, true);
+    }
+
+    private static synchronized void startInternal(Context ctx, boolean antiTheft) {
         if (playing) return;
         appCtx = ctx.getApplicationContext();
         playing = true;
@@ -75,13 +102,49 @@ public class DangerAlarm {
         showNotification();
         registerScreenOff();
 
-        autoStop = () -> stop();
-        handler.postDelayed(autoStop, 2 * 60 * 1000);
+        if (antiTheft) startVolumeGuard();
+        autoStop = () -> stopAntiTheft();
+        handler.postDelayed(autoStop, antiTheft ? 5 * 60 * 1000 : 2 * 60 * 1000);
     }
 
+    /** Thief pressing volume-down gets max volume back within 1s. */
+    private static void startVolumeGuard() {
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        if (volumeGuard != null) handler.removeCallbacks(volumeGuard);
+        volumeGuard = new Runnable() {
+            @Override public void run() {
+                if (!playing || !antiTheftMode) return;
+                try {
+                    AudioManager am = (AudioManager)
+                            appCtx.getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) am.setStreamVolume(AudioManager.STREAM_ALARM,
+                            am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+                } catch (Exception ignored) {}
+                handler.postDelayed(this, 1000);
+            }
+        };
+        handler.postDelayed(volumeGuard, 1000);
+    }
+
+    /** Ordinary stop: refused in anti-theft mode (volume, power,
+     * orb, voice, Tools card, notification all land here). */
     public static synchronized void stop() {
+        if (antiTheftMode) return;
+        stopInternal();
+    }
+
+    /** Owner stop: correct PIN, trusted STOP/UNLOCK SMS, time cap. */
+    public static synchronized void stopAntiTheft() {
+        antiTheftMode = false;
+        stopInternal();
+    }
+
+    private static synchronized void stopInternal() {
         if (!playing) return;
         playing = false;
+        if (handler != null && volumeGuard != null) {
+            handler.removeCallbacks(volumeGuard);
+        }
         if (handler != null && autoStop != null) handler.removeCallbacks(autoStop);
         try {
             if (track != null) { track.pause(); track.flush(); track.stop(); track.release(); }
@@ -215,7 +278,9 @@ public class DangerAlarm {
         try {
             screenOffReceiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
-                    if (playing && System.currentTimeMillis() - startedAt > 3000) stop();
+                    // Power short-press must not silence anti-theft.
+                    if (playing && !antiTheftMode
+                            && System.currentTimeMillis() - startedAt > 3000) stop();
                 }
             };
             appCtx.registerReceiver(screenOffReceiver,
@@ -249,18 +314,25 @@ public class DangerAlarm {
                     : new Notification.Builder(appCtx);
             b.setContentTitle(RingLocGuard.t(appCtx,
                             "🚨 Loud alarm / Ring", "🚨 জোরে অ্যালার্ম / Ring", "🚨 ज़ोर का अलार्म / Ring"))
-                    .setContentText(RingLocGuard.t(appCtx,
-                            "Tap Stop to silence it.",
-                            "থামাতে Stop চাপো।",
-                            "रोकने के लिए Stop दबाएँ।"))
+                    .setContentText(antiTheftMode
+                            ? RingLocGuard.t(appCtx,
+                                    "Wrong PIN! Only the correct PIN stops this.",
+                                    "ভুল PIN! শুধু সঠিক PIN দিলেই থামবে।",
+                                    "गलत PIN! सिर्फ सही PIN से रुकेगा।")
+                            : RingLocGuard.t(appCtx,
+                                    "Tap Stop to silence it.",
+                                    "থামাতে Stop চাপো।",
+                                    "रोकने के लिए Stop दबाएँ।"))
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
                     .setCategory(Notification.CATEGORY_ALARM)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setFullScreenIntent(openPi, true)
                     .setContentIntent(openPi)
-                    .addAction(new Notification.Action.Builder(
-                            android.R.drawable.ic_delete, "Stop", stopPi).build())
                     .setOngoing(true);
+            if (!antiTheftMode) {
+                b.addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_delete, "Stop", stopPi).build());
+            }
             nm.notify(4, b.build());
             // Wake the screen so the alarm is seen, not just heard.
             PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);

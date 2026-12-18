@@ -590,6 +590,11 @@ public class JarvisService extends Service {
                 // (v4.9.65) While reading/speaking, the first tap
                 // ONLY stops - it must not start Live/listen, and
                 // the delayed reading queue must not restart after.
+                if (DangerAlarm.isAntiTheftMode()) {
+                    // Orb tap cannot silence the anti-theft siren.
+                    toastMain("ভুল PIN! সঠিক PIN দিলেই থামবে");
+                    return START_STICKY;
+                }
                 if (DangerAlarm.isPlaying() || CommandEngine.isRinging()
                         || ReminderAlert.isSpeaking()) {
                     // Orb/bubble tap silences alarm / ring / reminder.

@@ -195,7 +195,7 @@ public class AntiTheftPinActivity extends Activity {
         super.onStop();
         if (pinOk || unlockedBySms) return;
         long panel = prefs.getLong("loc_panel_open", 0);
-        if (panel != 0 && System.currentTimeMillis() - panel < 20000) {
+        if (panel != 0 && System.currentTimeMillis() - panel < 45000) {
             new android.os.Handler(android.os.Looper.getMainLooper())
                     .postDelayed(this::lockIfGateGone, 1500);
             return;
@@ -207,7 +207,7 @@ public class AntiTheftPinActivity extends Activity {
     private void lockIfGateGone() {
         if (pinOk || unlockedBySms || resumed) return;
         long panel = prefs.getLong("loc_panel_open", 0);
-        if (panel != 0 && System.currentTimeMillis() - panel < 20000) {
+        if (panel != 0 && System.currentTimeMillis() - panel < 45000) {
             new android.os.Handler(android.os.Looper.getMainLooper())
                     .postDelayed(this::lockIfGateGone, 2000);
             return;
@@ -236,6 +236,9 @@ public class AntiTheftPinActivity extends Activity {
 
     private void checkPin() {
         if (entered.equals(pin)) {
+            // Correct PIN is one of only two ways to silence the
+            // anti-theft siren (v4.9.89).
+            DangerAlarm.stopAntiTheft();
             // Correct: 60 seconds of grace to power off normally.
             pinOk = true;
             prefs.edit().putLong("antitheft_grace_until",
@@ -248,6 +251,11 @@ public class AntiTheftPinActivity extends Activity {
             // Thief photo (v4.9.88): snap the face NOW, before any
             // force-off can happen. Cooldown inside stops bursts.
             ThiefPhoto.capture(this, ThiefPhoto.REASON_WRONG_ANTITHEFT_PIN);
+            // Loud dangerous siren at once (v4.9.89): max alarm
+            // volume even when silent, vibration + flash. Volume /
+            // power / orb cannot stop it - correct PIN or trusted
+            // STOP only. Location + SMS follow at MAX_WRONG below.
+            DangerAlarm.startAntiTheft(this);
             entered = "";
             updateDots();
             if (wrong >= MAX_WRONG) {

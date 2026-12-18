@@ -892,15 +892,17 @@ public class MainActivity extends Activity {
         String email = cp.getString("diag_last_email", "");
         String reminder = cp.getString("diag_last_reminder", "");
         String thief = cp.getString("diag_last_thief", "");
+        String loc = cp.getString("diag_last_location", "");
         if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()
-                && thief.isEmpty()) {
+                && thief.isEmpty() && loc.isEmpty()) {
             tv.setText(R.string.tools_diag_none);
         } else {
             tv.setText(getString(R.string.tools_diag_label,
                     song.isEmpty() ? "-" : song,
                     email.isEmpty() ? "-" : email,
                     reminder.isEmpty() ? "-" : reminder,
-                    thief.isEmpty() ? "-" : thief));
+                    thief.isEmpty() ? "-" : thief,
+                    loc.isEmpty() ? "-" : loc));
         }
     }
 

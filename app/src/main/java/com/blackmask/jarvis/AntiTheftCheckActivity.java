@@ -253,6 +253,25 @@ public class AntiTheftCheckActivity extends Activity {
                 !last.isEmpty(),
                 null, null);
 
+        // 6e. Location auto-on (v4.9.89): last attempt + live test.
+        String lastLoc = getSharedPreferences("context", MODE_PRIVATE)
+                .getString("diag_last_location", "");
+        addActionRow(t("Location auto-on test", "লোকেশন অটো-অন পরীক্ষা", "लोकेशन ऑटो-ऑन जांच"),
+                lastLoc.isEmpty()
+                        ? t("Not tried yet. Turn Location off, tap Test - the app should turn it on by itself.",
+                            "এখনো পরীক্ষা হয়নি। লোকেশন বন্ধ করে পরীক্ষা চাপো - অ্যাপ নিজে চালু করে দেবে।",
+                            "अभी जांच नहीं हुई। लोकेशन बंद करके जांच दबाओ - ऐप खुद चालू कर देगा।")
+                        : t("Last try: ", "শেষ চেষ্টা: ", "आखिरी कोशिश: ") + lastLoc,
+                t("Test now", "এখনই পরীক্ষা করো", "अभी जांचो"),
+                v -> {
+                    CommandEngine.ensureLocationOn(this);
+                    android.widget.Toast.makeText(this,
+                            t("Watch - Location should turn on by itself",
+                              "দেখো - লোকেশন নিজে চালু হয়ে যাবে",
+                              "देखो - लोकेशन खुद चालू हो जाएगा"),
+                            android.widget.Toast.LENGTH_LONG).show();
+                });
+
         // 7. Trusted number.
         String num = prefs.getString("antitheft_num", "");
         String name = prefs.getString("antitheft_name", "");
