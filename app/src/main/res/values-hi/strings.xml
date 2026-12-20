@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.93</string>
+    <string name="footer">Black Mask AI  •  v4.9.94</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -402,8 +402,9 @@
     <string name="net_auto_desc">गलत PIN, पावर मेनू, ज़बरदस्ती बंद की कोशिश, BLACKMASK LOC/RING या SOS होते ही मोबाइल डेटा, Wi-Fi और लोकेशन खुद चालू हो जाएँगे, एयरोप्लेन मोड बंद हो जाएगा - चोर फोन ऑफलाइन नहीं रख पाएगा।</string>
     <string name="alert_route_desc">📤 चोर की फोटो और लोकेशन WhatsApp पर नीचे पहले से चुने एंटी-थेफ्ट / इमरजेंसी (SOS) नंबरों पर ही जाएँगी - नया नंबर नहीं चाहिए। नेट बंद हो तो पहले SMS जाएगा, नेट आते ही फोटो भेज देगा।</string>
     <string name="alert_route_title">भेजने का रास्ता</string>
-    <string name="alert_route_both">दोनों</string>
+    <string name="alert_route_both">WhatsApp + SMS दोनों</string>
     <string name="alert_route_whatsapp">WhatsApp</string>
+    <string name="alert_route_no_number">अभी एंटी-थेफ्ट/SOS नंबर चुना नहीं है</string>
     <string name="alert_route_sms">SMS</string>
     <string name="wa_test_btn">📤 WhatsApp टेस्ट भेजो</string>
     <string name="wa_test_sent">WhatsApp पर टेस्ट जा रहा है - Tools पेज पर 📤 लाइन देखो</string>

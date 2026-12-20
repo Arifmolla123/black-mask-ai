@@ -404,9 +404,13 @@ public class MainActivity extends Activity {
             String route = prefs.getString("alert_route", "both");
             routeGroup.check("whatsapp".equals(route) ? R.id.routeWhatsapp
                     : "sms".equals(route) ? R.id.routeSms : R.id.routeBoth);
-            routeGroup.setOnCheckedChangeListener((g, id) -> prefs.edit()
-                    .putString("alert_route", id == R.id.routeWhatsapp ? "whatsapp"
-                            : id == R.id.routeSms ? "sms" : "both").apply());
+            routeGroup.setOnCheckedChangeListener((g, id) -> {
+                prefs.edit().putString("alert_route",
+                        id == R.id.routeWhatsapp ? "whatsapp"
+                        : id == R.id.routeSms ? "sms" : "both").apply();
+                refreshAlertRouteLabel();
+            });
+            refreshAlertRouteLabel();
         }
         refreshAntiTheftLabels();
 
@@ -454,6 +458,10 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, getString(ok
                         ? R.string.wa_test_sent : R.string.wa_test_failed),
                         Toast.LENGTH_LONG).show();
+                // Speak the result too (v4.9.94) - toast alone is
+                // easy to miss; failure reason is on the 📤 line.
+                JarvisService.speakText(this, getString(ok
+                        ? R.string.wa_test_sent : R.string.wa_test_failed));
             });
         }
         // No secure screen lock? The lock screen is only a swipe screen
@@ -817,6 +825,24 @@ public class MainActivity extends Activity {
     }
 
     /** Anti-theft status: trusted number label + ON/OFF line + PIN button text. */
+    /** Route selector status line (v4.9.94): current choice with
+     * tick + masked selected numbers, in selected language. */
+    private void refreshAlertRouteLabel() {
+        try {
+            android.widget.TextView tv = findViewById(R.id.alertRouteStatus);
+            if (tv == null) return;
+            String route = AlertSender.route(this);
+            String label = getString("whatsapp".equals(route)
+                    ? R.string.alert_route_whatsapp
+                    : "sms".equals(route) ? R.string.alert_route_sms
+                    : R.string.alert_route_both);
+            String masked = AlertSender.maskedRecipients(this);
+            tv.setText("✓ " + label + (masked.isEmpty()
+                    ? " — " + getString(R.string.alert_route_no_number)
+                    : " → " + masked));
+        } catch (Exception ignored) {}
+    }
+
     private void refreshAntiTheftLabels() {
         TextView label = findViewById(R.id.antitheftLabel);
         String name = prefs.getString("antitheft_name", "");

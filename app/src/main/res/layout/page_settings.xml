@@ -753,7 +753,7 @@
                 android:id="@+id/alertRouteGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
                 <RadioButton
                     android:id="@+id/routeBoth"
@@ -776,6 +776,14 @@
                     android:text="@string/alert_route_sms"
                     android:textColor="#FFFFFF" />
             </RadioGroup>
+
+            <TextView
+                android:id="@+id/alertRouteStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="12sp"
+                android:textColor="#7CFC9A"
+                android:paddingBottom="8dp" />
 
             <Button
                 android:id="@+id/thiefPhotoBtn"

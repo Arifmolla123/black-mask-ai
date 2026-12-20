@@ -2258,6 +2258,8 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
         if (!waOpenedLogged) {
             waOpenedLogged = true;
+            getSharedPreferences("jarvis", MODE_PRIVATE).edit()
+                    .putBoolean("alert_wa_opened", true).apply();
             AlertSender.diag(this, "step 2/4 WhatsApp opened");
         }
         if (now < waAlertBusyUntil) return;

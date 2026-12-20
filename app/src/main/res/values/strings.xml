@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: the speaker is not playing the reply — check the volume.</string>
     <string name="live_diag_retry">Live: %1$s did not work (%3$s), trying %2$s…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.93</string>
+    <string name="footer">Black Mask AI  •  v4.9.94</string>
     <string name="header_title">Black Mask AI</string>
     <string name="home_hint">Tap “Live Talk” and speak freely — or tap “Listen” in the notification, or the floating mic, then speak your command.</string>
     <string name="home_hud">BAT --%  •  --:--  •  SYSTEM ONLINE</string>
@@ -402,8 +402,9 @@ Only statuses you have already viewed in WhatsApp will appear here.</string>
     <string name="net_auto_desc">Wrong PIN, power menu, force-off try, BLACKMASK LOC/RING or SOS - mobile data, Wi-Fi and Location turn back on by themselves and aeroplane mode turns off, so a thief cannot keep the phone offline.</string>
     <string name="alert_route_desc">📤 Thief photo + location go on WhatsApp to the anti-theft / emergency (SOS) numbers you already selected below - no new number needed. If net is off, SMS goes first and the photo sends when net returns.</string>
     <string name="alert_route_title">Sending route</string>
-    <string name="alert_route_both">Both</string>
+    <string name="alert_route_both">WhatsApp + SMS both</string>
     <string name="alert_route_whatsapp">WhatsApp</string>
+    <string name="alert_route_no_number">no anti-theft/SOS number selected yet</string>
     <string name="alert_route_sms">SMS</string>
     <string name="wa_test_btn">📤 Send WhatsApp test</string>
     <string name="wa_test_sent">Test sending on WhatsApp - watch the 📤 line on Tools page</string>
