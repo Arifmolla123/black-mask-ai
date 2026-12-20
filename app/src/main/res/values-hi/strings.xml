@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: स्पीकर पर जवाब नहीं बज रहा — वॉल्यूम देखें।</string>
     <string name="live_diag_retry">Live: %1$s नहीं हुआ (%3$s), %2$s आज़मा रहा हूँ…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.94</string>
+    <string name="footer">Black Mask AI  •  v4.9.95</string>
     <string name="header_title">ब्लैक मास्क एआई</string>
     <string name="home_hint">“Live Talk” दबाओ और खुलकर बोलो — या नोटिफिकेशन में “Listen” दबाओ, या फ्लोटिंग माइक दबाओ, फिर अपना कमांड बोलो।</string>
     <string name="home_hud">बैटरी --%  •  --:--  •  सिस्टम ऑनलाइन</string>
@@ -93,6 +93,8 @@
     <string name="input_hint">मैसेज लिखो...</string>
     <string name="keep_alive">⚡ बैकग्राउंड में चालू रखो</string>
     <string name="key_input_hint">जेमिनी API की (फ्री)</string>
+    <string name="charging_sms">चार्ज पर हो तो कॉलर को SMS</string>
+    <string name="charging_sms_desc">फोन चार्ज पर हो और कॉल न उठे तो कॉलर को SMS जाएगा कि मालिक का फोन चार्ज पर था, अंत में Black Mask AI लिखा होगा। एक नंबर पर 2 घंटे में एक बार। SIM से SMS का शुल्क लग सकता है।</string>
     <string name="missed_sms">मिस्ड कॉल ऑटो-SMS</string>
     <string name="missed_sms_desc">फोन न उठाओ तो खुद SMS भेजेगा \'बाद में कॉल करूँगा\'</string>
     <string name="morning_briefing">सुबह 7 बजे मॉर्निंग ब्रीफिंग</string>

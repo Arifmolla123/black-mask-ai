@@ -329,6 +329,7 @@ public class MainActivity extends Activity {
         wireCheck(R.id.autoOtpCheck, "auto_otp", true);
         wireCheck(R.id.drivingCheck, "driving", false);
         wireCheck(R.id.missedSmsCheck, "missed_sms", true);
+        wireCheck(R.id.chargingSmsCheck, "charging_sms", true);
         wireCheck(R.id.readNotifCheck, "read_notif", false);
         wireCheck(R.id.screeningCheck, "screening", true);
         // Strong brain (v4.9.74): habit learning + phone guardian,

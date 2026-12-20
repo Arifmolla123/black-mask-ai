@@ -81,7 +81,7 @@
     <string name="live_diag_speaker">Live: স্পিকারে উত্তর বাজছে না — ভলিউম চেক করো।</string>
     <string name="live_diag_retry">Live: %1$s হয়নি (%3$s), %2$s চেষ্টা করছি…</string>
 
-    <string name="footer">Black Mask AI  •  v4.9.94</string>
+    <string name="footer">Black Mask AI  •  v4.9.95</string>
     <string name="header_title">ব্ল্যাক মাস্ক এআই</string>
     <string name="home_hint">“Live Talk” চাপো আর মন খুলে বলো — নইলে নোটিফিকেশনে “Listen” চাপো, বা ভাসমান মাইক চাপো, তারপর তোমার কমান্ড বলো।</string>
     <string name="home_hud">ব্যাটারি --%  •  --:--  •  সিস্টেম অনলাইন</string>
@@ -93,6 +93,8 @@
     <string name="input_hint">মেসেজ লেখো...</string>
     <string name="keep_alive">⚡ ব্যাকগ্রাউন্ডে চালু রাখো</string>
     <string name="key_input_hint">জেমিনি API কী (ফ্রি)</string>
+    <string name="charging_sms">চার্জে থাকলে কলারকে SMS</string>
+    <string name="charging_sms_desc">ফোন চার্জে থাকা অবস্থায় কল ধরতে না পারলে কলার SMS পাবে যে মালিকের ফোন চার্জে ছিল, শেষে Black Mask AI লেখা থাকবে। এক নম্বরে ২ ঘণ্টায় একবার। SIM থেকে SMS-এর টাকা কাটতে পারে।</string>
     <string name="missed_sms">মিসড কল অটো-SMS</string>
     <string name="missed_sms_desc">ফোন না ধরলে নিজে SMS পাঠাবে \'পরে কল করছি\'</string>
     <string name="morning_briefing">সকাল ৭টায় মর্নিং ব্রিফিং</string>

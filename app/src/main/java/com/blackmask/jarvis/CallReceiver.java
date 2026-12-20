@@ -16,6 +16,7 @@ import android.telephony.TelephonyManager;
 public class CallReceiver extends BroadcastReceiver {
     private static String ringingNumber;
     private static boolean answered;
+    private static boolean chargingAtRing;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -25,12 +26,14 @@ public class CallReceiver extends BroadcastReceiver {
         if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
             ringingNumber = number;
             answered = false;
+            chargingAtRing = ChargingCallSms.isCharging(context);
         } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
             answered = true;
         } else if (TelephonyManager.EXTRA_STATE_IDLE.equals(state)) {
             if (ringingNumber != null && !answered) onMissedCall(context, ringingNumber);
             ringingNumber = null;
             answered = false;
+            chargingAtRing = false;
         }
     }
 
@@ -38,6 +41,9 @@ public class CallReceiver extends BroadcastReceiver {
         if (number == null || number.isEmpty()) return;
         SharedPreferences p = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
         try {
+            // Charging SMS (v4.9.95) replaces the normal missed-call
+            // SMS for this call - never both.
+            if (ChargingCallSms.maybeSend(context, number, chargingAtRing)) return;
             boolean unknown = !CommandEngine.isContact(context, number);
             if (unknown && p.getBoolean("screening", true)) {
                 // Ask who they are - at most once per number per hour.
