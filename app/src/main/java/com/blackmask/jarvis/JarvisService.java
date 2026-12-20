@@ -367,6 +367,8 @@ public class JarvisService extends Service {
         CommandEngine.screenReadGeneration++;
         // Orb/bubble tap also cancels song listening (v4.9.71).
         SongRecognizer.cancel();
+        // ...and the Screen Agent (v4.9.96).
+        ScreenAgent.cancel();
         if (pendingSpeakQueue != null) {
             handler.removeCallbacks(pendingSpeakQueue);
             pendingSpeakQueue = null;
@@ -1440,6 +1442,18 @@ public class JarvisService extends Service {
             // what was heard into one command the app can run.
             String cmd = CommandEngine.parseIntentCommand(this, clean);
             if (cmd != null && CommandEngine.handle(this, "\u0001VOICE:" + cmd, replyCb)) {
+                updateNotification(getString(R.string.notif_ready));
+                return;
+            }
+            // Screen Agent offer (v4.9.96): a natural in-app task no
+            // ready action covers - offer to see the screen and do
+            // it step by step instead of just chatting about it.
+            if (ScreenAgent.looksLikeScreenTask(clean)
+                    && ScreenAgent.offer(this, clean,
+                            CommandEngine.getPreferredLang(this),
+                            CommandEngine.detectStyle(clean,
+                                    CommandEngine.getPreferredLang(this)),
+                            replyCb)) {
                 updateNotification(getString(R.string.notif_ready));
                 return;
             }

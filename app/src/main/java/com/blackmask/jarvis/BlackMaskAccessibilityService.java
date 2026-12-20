@@ -882,6 +882,178 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         }
     }
 
+    // ---------- screen agent primitives (v4.9.96) ----------
+
+    /** One visible thing on screen for the Screen Agent. Password
+     * fields are reported as a box only - never their contents. */
+    public static class AgentNode {
+        public String text = "";       // text or content description
+        public String cls = "";        // short class name
+        public boolean clickable, editable, password, checkable, checked;
+        public int cx, cy;             // centre in screen pixels
+        public int left, top, right, bottom;
+    }
+
+    /** Snapshot of visible labelled/clickable/editable nodes, reading
+     * order, capped. Null when the service is not running. */
+    public static List<AgentNode> agentSnapshot() {
+        if (instance == null) return null;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return new ArrayList<>();
+            List<AgentNode> out = new ArrayList<>();
+            Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+            q.add(root);
+            int seen = 0;
+            Rect r = new Rect();
+            java.util.Set<String> dedupe = new java.util.HashSet<>();
+            while (!q.isEmpty() && seen < 1200 && out.size() < 90) {
+                AccessibilityNodeInfo n = q.poll();
+                if (n == null) continue;
+                seen++;
+                try {
+                    if (n.isVisibleToUser()) {
+                        n.getBoundsInScreen(r);
+                        String text = cleanText(n.getText());
+                        if (text.isEmpty()) text = cleanText(n.getContentDescription());
+                        if (text.isEmpty() && android.os.Build.VERSION.SDK_INT >= 26) {
+                            text = cleanText(n.getHintText());
+                        }
+                        boolean interesting = n.isClickable() || n.isEditable()
+                                || n.isCheckable() || !text.isEmpty();
+                        if (interesting && r.width() > 0 && r.height() > 0) {
+                            AgentNode a = new AgentNode();
+                            a.password = n.isPassword();
+                            a.text = a.password ? "[password field]"
+                                    : (isMasked(text) ? "" : text);
+                            CharSequence cn = n.getClassName();
+                            String c = cn == null ? "" : cn.toString();
+                            int dot = c.lastIndexOf('.');
+                            a.cls = dot >= 0 ? c.substring(dot + 1) : c;
+                            a.clickable = n.isClickable();
+                            a.editable = n.isEditable();
+                            a.checkable = n.isCheckable();
+                            a.checked = n.isChecked();
+                            a.left = r.left; a.top = r.top;
+                            a.right = r.right; a.bottom = r.bottom;
+                            a.cx = r.centerX(); a.cy = r.centerY();
+                            String key = a.text + "|" + a.cx / 20 + "|" + a.cy / 20;
+                            if ((!a.text.isEmpty() || a.clickable || a.editable)
+                                    && dedupe.add(key)) out.add(a);
+                        }
+                    }
+                } catch (Exception ignored) {}
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) q.add(c);
+                }
+            }
+            java.util.Collections.sort(out, (a, b) -> {
+                int ra = a.top / 60, rb = b.top / 60;
+                if (ra != rb) return ra - rb;
+                return a.left - b.left;
+            });
+            return out;
+        } catch (Exception e) {
+            return new ArrayList<>();
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    /** Gesture tap at screen pixels (Screen Agent tap_xy). */
+    public static boolean agentTapAt(int x, int y) {
+        if (instance == null) return false;
+        try {
+            Path p = new Path();
+            p.moveTo(x, y);
+            GestureDescription.Builder gb = new GestureDescription.Builder();
+            gb.addStroke(new GestureDescription.StrokeDescription(p, 0, 90));
+            return instance.dispatchGesture(gb.build(), null, null);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Tap the visible node whose text/description matches (exact
+     * first, then contains): ACTION_CLICK on it or its clickable
+     * parent, else a gesture at its centre. Password fields are
+     * never tapped. Returns the matched label, "" when not found. */
+    public static String agentTapText(String want) {
+        if (instance == null || want == null || want.trim().isEmpty()) return "";
+        String w = want.trim().toLowerCase(Locale.ENGLISH);
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return "";
+            AccessibilityNodeInfo exact = null, contains = null;
+            Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
+            q.add(root);
+            int seen = 0;
+            while (!q.isEmpty() && seen < 1200) {
+                AccessibilityNodeInfo n = q.poll();
+                if (n == null) continue;
+                seen++;
+                try {
+                    if (n.isVisibleToUser() && !n.isPassword()) {
+                        String text = cleanText(n.getText());
+                        if (text.isEmpty()) text = cleanText(n.getContentDescription());
+                        String low = text.toLowerCase(Locale.ENGLISH);
+                        if (!low.isEmpty() && low.equals(w) && exact == null) exact = n;
+                        else if (!low.isEmpty() && low.contains(w) && contains == null) {
+                            contains = n;
+                        }
+                    }
+                } catch (Exception ignored) {}
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) q.add(c);
+                }
+            }
+            AccessibilityNodeInfo target = exact != null ? exact : contains;
+            if (target == null) return "";
+            String label = cleanText(target.getText());
+            if (label.isEmpty()) label = cleanText(target.getContentDescription());
+            AccessibilityNodeInfo cur = target;
+            for (int up = 0; up < 5 && cur != null; up++) {
+                if (cur.isClickable()
+                        && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return label;
+                }
+                cur = cur.getParent();
+            }
+            Rect r = new Rect();
+            target.getBoundsInScreen(r);
+            return agentTapAt(r.centerX(), r.centerY()) ? label : "";
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
+    /** Scroll backward one page (Screen Agent scroll up). */
+    public static boolean scrollScreenBackward() {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = instance.getRootInActiveWindow();
+            if (root == null) return false;
+            AccessibilityNodeInfo sc = instance.findScrollable(root);
+            if (sc != null) {
+                return sc.performAction(
+                        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            }
+            instance.scrollBy(-1);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (root != null) { try { root.recycle(); } catch (Exception ignored) {} }
+        }
+    }
+
     /** Queue an auto-tap for the next matching screen (expires in 25s). */
     public static void setPendingAction(Context ctx, String action) {
         SharedPreferences p = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE);

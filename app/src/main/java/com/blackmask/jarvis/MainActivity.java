@@ -1311,6 +1311,17 @@ public class MainActivity extends Activity {
                 setStatus("Ready — running in background");
                 return;
             }
+            // Screen Agent offer (v4.9.96), typed path.
+            if (ScreenAgent.looksLikeScreenTask(text)
+                    && ScreenAgent.offer(this, text,
+                            CommandEngine.getPreferredLang(this),
+                            CommandEngine.detectStyle(text,
+                                    CommandEngine.getPreferredLang(this)),
+                            replyCb)) {
+                removeThinking();
+                setStatus("Ready — running in background");
+                return;
+            }
             String reply;
             boolean geminiFailed = false;
             if (key.isEmpty()) {

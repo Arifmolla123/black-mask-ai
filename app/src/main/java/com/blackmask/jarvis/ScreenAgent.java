@@ -1,0 +1,654 @@
+package com.blackmask.jarvis;
+
+import android.content.Context;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Screen Agent (v4.9.96): Arif says a task, the app looks at the
+ * screen (accessibility node tree), asks the AI for ONE next action,
+ * taps/types/scrolls itself, looks again - up to 12 steps / ~90s -
+ * until the task is done or it honestly says where it is stuck.
+ *
+ * Hard safety gates: SEND / PAY / buy / order / DELETE / CALL /
+ * sharing personal data / changing a security setting always stop
+ * and ask Arif's হ্যাঁ first with an exact summary. WhatsApp/email
+ * send happens only after his হ্যাঁ in this task. Password/OTP
+ * fields are never typed into or read - he types those himself.
+ * Banking/payment apps are refused outright.
+ */
+public class ScreenAgent {
+
+    private static final int MAX_STEPS = 12;
+    private static final long MAX_MS = 90_000;
+    private static final long PENDING_MS = 120_000;
+
+    private static volatile boolean active = false;
+    private static volatile int generation = 0;
+
+    // Pending question state (offer / safety / ask_user).
+    private static final int P_NONE = 0, P_OFFER = 1, P_SAFETY = 2, P_ASK = 3;
+    private static volatile int pendingKind = P_NONE;
+    private static volatile long pendingUntil = 0;
+    private static volatile String pendingTask = "";
+    private static volatile String pendingActionJson = "";
+    private static volatile int pendingStep = 0;
+    private static volatile List<String> pendingHistory = new ArrayList<>();
+    private static volatile long pendingStartedAt = 0;
+    private static volatile int savedLang = 1, savedStyle = 1;
+
+    public static boolean isActive() { return active; }
+
+    public static void cancel() {
+        generation++;
+        active = false;
+        pendingKind = P_NONE;
+    }
+
+    // ---------------- triggers ----------------
+
+    /** Extract the task from an explicit agent ask, else null.
+     * "এটা করে দাও: YouTube খুলে গান সার্চ করো" / "স্ক্রিনে কার্টে
+     * রাখো" / "screen agent ..." in bn/hi/Banglish/Hinglish/en. */
+    public static String agentTask(String text) {
+        if (text == null) return null;
+        String s = text.trim();
+        String low = s.toLowerCase(Locale.ENGLISH);
+        String[] prefixes = {
+                "এটা করে দাও", "এটা করে দে", "কাজটা করে দাও",
+                "স্ক্রিনে এটা করো", "স্ক্রিন দেখে করে দাও",
+                "স্ক্রিন দেখে করো", "স্ক্রিন এজেন্ট",
+                "yeh kar do", "ye kar do", "screen dekh kar karo",
+                "screen agent", "do this on screen", "do it on screen",
+                "यह कर दो", "स्क्रीन देखकर करो"};
+        for (String p : prefixes) {
+            if (s.startsWith(p) || low.startsWith(p)) {
+                String rest = s.substring(p.length())
+                        .replaceFirst("^[\\s:ঃ,-]+", "").trim();
+                return rest.isEmpty() ? "" : rest;
+            }
+        }
+        // "স্ক্রিনে <কাজ> করো" - task between স্ক্রিনে and করো.
+        if (s.startsWith("স্ক্রিনে ") && (s.contains("করো") || s.contains("করে দাও"))) {
+            return s.substring("স্ক্রিনে ".length()).trim();
+        }
+        if (low.startsWith("screen e ") && low.contains("koro")) {
+            return s.substring("screen e ".length()).trim();
+        }
+        return null;
+    }
+
+    /** Natural task the built actions could not map but screen
+     * action could: known app + action word. Offer, never auto-run. */
+    public static boolean looksLikeScreenTask(String text) {
+        if (text == null) return false;
+        String low = text.toLowerCase(Locale.ENGLISH);
+        String[] apps = {"flipkart", "amazon", "youtube", "whatsapp",
+                "facebook", "instagram", "gallery", "গ্যালারি", "ফ্লিপকার্ট",
+                "অ্যামাজন", "ইউটিউব", "হোয়াটসঅ্যাপ", "ফেসবুক",
+                "chrome", "ক্রোম", "play store", "প্লে স্টোর"};
+        String[] acts = {"search", "সার্চ", "খুঁজ", "cart", "কার্ট",
+                "পাঠাও", "send", "bhejo", "ভেজো", "like", "লাইক",
+                "subscribe", "সাবস্ক্রাইব", "download", "ডাউনলোড",
+                "order", "অর্ডার", "share", "শেয়ার", "follow",
+                "চালাও", "chalao", "খোলো", "kholo", "লাগাও", "set koro"};
+        boolean app = false, act = false;
+        for (String a : apps) if (low.contains(a) || text.contains(a)) { app = true; break; }
+        for (String a : acts) if (low.contains(a) || text.contains(a)) { act = true; break; }
+        return app && act;
+    }
+
+    // ---------------- pending answers ----------------
+
+    private static boolean isYes(String text) {
+        String s = text.trim().toLowerCase(Locale.ENGLISH)
+                .replaceAll("[।.!?]+$", "").trim();
+        switch (s) {
+            case "হ্যাঁ": case "হা": case "হুম": case "ঠিক আছে":
+            case "করো": case "করে দাও": case "পাঠাও": case "yes":
+            case "ha": case "haan": case "han": case "thik ache":
+            case "koro": case "pathao": case "ok": case "okay":
+            case "हाँ": case "हां": case "ठीक है": case "करो": case "भेजो":
+                return true;
+            default:
+                return s.startsWith("হ্যাঁ ") || s.startsWith("yes ");
+        }
+    }
+
+    private static boolean isNo(String text) {
+        String s = text.trim().toLowerCase(Locale.ENGLISH)
+                .replaceAll("[।.!?]+$", "").trim();
+        switch (s) {
+            case "না": case "না থাক": case "থাক": case "no":
+            case "na": case "nahi": case "नहीं": case "मत करो":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Consume হ্যাঁ/না (offer + safety) or an ask_user answer.
+     * Returns true when the utterance belonged to the agent. */
+    public static boolean handlePending(Context ctx, String text, int lang,
+                                        int style, CommandEngine.Reply reply) {
+        if (pendingKind == P_NONE || text == null) return false;
+        if (System.currentTimeMillis() > pendingUntil) {
+            pendingKind = P_NONE;
+            return false;
+        }
+        int kind = pendingKind;
+        if (kind == P_ASK) {
+            // Any answer is information for the next planning step.
+            pendingKind = P_NONE;
+            List<String> hist = new ArrayList<>(pendingHistory);
+            hist.add("User answered: " + text.trim());
+            runLoop(ctx, pendingTask, lang, style, reply,
+                    pendingStep, hist, pendingStartedAt, null);
+            return true;
+        }
+        if (isYes(text)) {
+            pendingKind = P_NONE;
+            if (kind == P_OFFER) {
+                start(ctx, pendingTask, lang, style, reply);
+            } else { // safety approved: execute that one action, continue
+                List<String> hist = new ArrayList<>(pendingHistory);
+                runLoop(ctx, pendingTask, lang, style, reply,
+                        pendingStep, hist, pendingStartedAt,
+                        pendingActionJson);
+            }
+            return true;
+        }
+        if (isNo(text)) {
+            pendingKind = P_NONE;
+            active = false;
+            reply.say(CommandEngine.locStyle(style,
+                    "Okay, I will not do it.",
+                    "ঠিক আছে, করবো না।",
+                    "ठीक है, नहीं करूँगा।",
+                    "Thik ache, korbo na.",
+                    "Theek hai, nahi karunga."));
+            return true;
+        }
+        // Unrelated command: drop the question, let it run.
+        pendingKind = P_NONE;
+        return false;
+    }
+
+    /** Offer the agent for an unmapped natural task. */
+    public static boolean offer(Context ctx, String task, int lang,
+                                int style, CommandEngine.Reply reply) {
+        if (!BlackMaskAccessibilityService.isEnabled(ctx)
+                || !BlackMaskAccessibilityService.isRunning()) return false;
+        if (!CommandEngine.isOnline(ctx)) return false;
+        pendingKind = P_OFFER;
+        pendingTask = task;
+        pendingUntil = System.currentTimeMillis() + PENDING_MS;
+        reply.say(CommandEngine.locStyle(style,
+                "I do not have this as a ready action, but I can look at the screen and do it step by step myself. Shall I?",
+                "এটা আমার তৈরি কাজে নেই, কিন্তু স্ক্রিন দেখে নিজে ধাপে ধাপে করে দিতে পারি। করবো?",
+                "यह मेरे तैयार काम में नहीं है, लेकिन स्क्रीन देखकर खुद कदम-कदम करके दे सकता हूँ। करूँ?",
+                "Eta amar toiri kaje nei, kintu screen dekhe nije dhape dhape kore dite pari. Korbo?",
+                "Yeh mere taiyaar kaam mein nahi hai, lekin screen dekhkar khud kadam-kadam karke de sakta hoon. Karun?"));
+        return true;
+    }
+
+    // ---------------- start ----------------
+
+    public static void start(Context ctx, String task, int lang,
+                             int style, CommandEngine.Reply reply) {
+        if (task == null || task.trim().isEmpty()) {
+            reply.say(CommandEngine.locStyle(style,
+                    "Tell me the work, like: do this - open YouTube and search a song.",
+                    "কাজটা বলো, যেমন: এটা করে দাও, YouTube খুলে গান সার্চ করো।",
+                    "काम बताओ, जैसे: यह कर दो, YouTube खोलकर गाना खोजो।",
+                    "Kajta bolo, jemon: eta kore dao, YouTube khule gaan search koro.",
+                    "Kaam batao, jaise: yeh kar do, YouTube kholkar gaana khojo."));
+            return;
+        }
+        if (!BlackMaskAccessibilityService.isEnabled(ctx)
+                || !BlackMaskAccessibilityService.isRunning()) {
+            reply.say(CommandEngine.locStyle(style,
+                    "Screen work needs auto-tap on. Go to Settings and turn on Auto-tap (Accessibility) for Black Mask AI, then say it again.",
+                    "স্ক্রিনের কাজে অটো-ট্যাপ চালু লাগবে। সেটিংসে গিয়ে Black Mask AI-এর অটো-ট্যাপ (Accessibility) চালু করো, তারপর আবার বলো।",
+                    "स्क्रीन के काम के लिए ऑटो-टैप चालू चाहिए। सेटिंग्स में जाकर Black Mask AI का ऑटो-टैप (Accessibility) चालू करो, फिर फिर से बोलो।",
+                    "Screen er kaje auto-tap chalu lagbe. Settings e giye Black Mask AI er auto-tap (Accessibility) chalu koro, tarpor abar bolo.",
+                    "Screen ke kaam ke liye auto-tap chalu chahiye. Settings mein jaakar Black Mask AI ka auto-tap (Accessibility) chalu karo, phir bolo."));
+            return;
+        }
+        if (!CommandEngine.isOnline(ctx)) {
+            reply.say(CommandEngine.locStyle(style,
+                    "Net is off. Screen work needs net to think each step. Turn the net on and say it again.",
+                    "নেট বন্ধ আছে। স্ক্রিনের কাজে প্রতিটা ধাপ ভাবতে নেট লাগে। নেট চালু করে আবার বলো।",
+                    "नेट बंद है। स्क्रीन के काम में हर कदम सोचने के लिए नेट चाहिए। नेट चालू करके फिर बोलो।",
+                    "Net bondho ache. Screen er kaje protita dhap bhabte net lage. Net chalu kore abar bolo.",
+                    "Net band hai. Screen ke kaam mein har kadam sochne ke liye net chahiye. Net chalu karke phir bolo."));
+            return;
+        }
+        reply.say(CommandEngine.locStyle(style,
+                "Okay, looking at the screen and doing it step by step. Say stop any time to stop me.",
+                "ঠিক আছে, স্ক্রিন দেখে ধাপে ধাপে করে দিচ্ছি। থামাতে চাইলে বলো থামো।",
+                "ठीक है, स्क्रीन देखकर कदम-कदम करके दे रहा हूँ। रोकना हो तो रुको बोलो।",
+                "Thik ache, screen dekhe dhape dhape kore dichhi. Thamate chaile bolo thamo.",
+                "Theek hai, screen dekhkar kadam-kadam karke de raha hoon. Rokna ho to ruko bolo."));
+        runLoop(ctx, task.trim(), lang, style, reply, 0,
+                new ArrayList<>(), System.currentTimeMillis(), null);
+    }
+
+    // ---------------- the loop ----------------
+
+    private static void runLoop(Context ctx, String task, int lang,
+                                int style, CommandEngine.Reply reply,
+                                int fromStep, List<String> history,
+                                long startedAt, String approvedActionJson) {
+        final Context app = ctx.getApplicationContext();
+        final int gen = ++generation;
+        active = true;
+        savedLang = lang;
+        savedStyle = style;
+        Thread th = new Thread(() -> {
+            try {
+                loop(app, task, lang, style, reply, fromStep, history,
+                        startedAt, approvedActionJson, gen);
+            } catch (Exception e) {
+                if (gen == generation) {
+                    active = false;
+                    diag(app, "failed: " + e.getClass().getSimpleName());
+                    speak(app, stuckText(style, ""));
+                }
+            }
+        }, "screen-agent");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private static void loop(Context ctx, String task, int lang, int style,
+                             CommandEngine.Reply reply, int step,
+                             List<String> history, long startedAt,
+                             String approvedActionJson, int gen) {
+        String lastHash = "";
+        int stuck = 0;
+        while (gen == generation) {
+            if (step >= MAX_STEPS
+                    || System.currentTimeMillis() - startedAt > MAX_MS) {
+                active = false;
+                diag(ctx, "stopped at step " + step + " (limit) for: " + task);
+                speak(ctx, CommandEngine.locStyle(style,
+                        "I tried " + step + " steps but could not finish it. The screen is where I left it - please check once.",
+                        step + "টা ধাপ চেষ্টা করলাম কিন্তু শেষ করতে পারলাম না। স্ক্রিনটা যেখানে রেখেছি সেখানেই আছে, একবার দেখে নাও।",
+                        step + " कदम कोशिश की लेकिन पूरा नहीं कर पाया। स्क्रीन वहीं है जहाँ छोड़ा, एक बार देख लो।",
+                        step + "ta dhap chesta korlam kintu shesh korte parlam na. Screen ta jekhane rekhechi sekhanei ache, ekbar dekhe nao.",
+                        step + " kadam koshish ki lekin poora nahi kar paya. Screen wahin hai jahan chhoda, ek baar dekh lo."));
+                return;
+            }
+            String pkg = BlackMaskAccessibilityService.currentPackage();
+            if (isBankingPackage(pkg)) {
+                active = false;
+                diag(ctx, "refused banking app " + pkg);
+                speak(ctx, CommandEngine.locStyle(style,
+                        "This is a banking or payment app. For your safety I will not tap anything here - please do this part yourself.",
+                        "এটা ব্যাংক বা পেমেন্টের অ্যাপ। তোমার সুরক্ষার জন্য এখানে আমি কিছু ট্যাপ করবো না, এই অংশটা তুমি নিজে করো।",
+                        "यह बैंक या पेमेंट ऐप है। तुम्हारी सुरक्षा के लिए यहाँ मैं कुछ टैप नहीं करूँगा, यह हिस्सा तुम खुद करो।",
+                        "Eta bank ba payment er app. Tomar surokkhar jonno ekhane ami kichu tap korbo na, ei ongshota tumi nije koro.",
+                        "Yeh bank ya payment app hai. Tumhari suraksha ke liye yahan main kuch tap nahi karunga, yeh hissa tum khud karo."));
+                return;
+            }
+            JSONObject act;
+            if (approvedActionJson != null) {
+                act = parseAction(approvedActionJson);
+                approvedActionJson = null;
+                if (act == null) { active = false; return; }
+            } else {
+                List<BlackMaskAccessibilityService.AgentNode> nodes =
+                        BlackMaskAccessibilityService.agentSnapshot();
+                if (nodes == null) {
+                    active = false;
+                    speak(ctx, stuckText(style, ""));
+                    return;
+                }
+                String screen = screenForAi(pkg, nodes);
+                String hash = Integer.toHexString(screen.hashCode());
+                if (hash.equals(lastHash)) stuck++; else stuck = 0;
+                lastHash = hash;
+                if (stuck >= 2) {
+                    active = false;
+                    diag(ctx, "stuck at step " + step + " in " + pkg);
+                    speak(ctx, stuckText(style, firstLabel(nodes)));
+                    return;
+                }
+                String prompt = planPrompt(task, pkg, screen, history, style);
+                String raw = aiTimed(ctx, prompt, 25);
+                if (gen != generation) return;
+                act = parseAction(raw);
+                if (act == null) {
+                    active = false;
+                    diag(ctx, "AI gave no usable action at step " + step);
+                    speak(ctx, CommandEngine.locStyle(style,
+                            "I could not understand the next step. Please tell me the work once more, simply.",
+                            "পরের ধাপটা বুঝতে পারলাম না। কাজটা আরেকবার সহজ করে বলো।",
+                            "अगला कदम समझ नहीं आया। काम एक बार फिर आसान करके बताओ।",
+                            "Porer dhapta bujhte parlam na. Kajta arekbar shohoj kore bolo.",
+                            "Agla kadam samajh nahi aaya. Kaam ek baar phir aasan karke batao."));
+                    return;
+                }
+            }
+            step++;
+            String type = act.optString("action", "").trim().toLowerCase(Locale.ENGLISH);
+            String target = act.optString("target", "").trim();
+            String text = act.optString("text", "");
+            String say = act.optString("say", "").trim();
+            diag(ctx, "step " + step + ": " + type
+                    + (target.isEmpty() ? "" : " " + target)
+                    + (text.isEmpty() ? "" : " \"" + abbrev(text) + "\""));
+
+            // Hard safety gate before anything consequential.
+            String danger = dangerReason(type, target, text, task);
+            if (danger != null && !act.optBoolean("approved", false)) {
+                pendingKind = P_SAFETY;
+                pendingTask = task;
+                JSONObject copy = parseAction(act.toString());
+                try { if (copy != null) copy.put("approved", true); }
+                catch (Exception ignored) {}
+                pendingActionJson = copy == null ? act.toString() : copy.toString();
+                pendingStep = step - 1;
+                pendingHistory = new ArrayList<>(history);
+                pendingStartedAt = startedAt;
+                pendingUntil = System.currentTimeMillis() + PENDING_MS;
+                active = false;
+                String summary = danger + (target.isEmpty() ? "" : " (" + target + ")")
+                        + (text.isEmpty() ? "" : ": \"" + abbrev(text) + "\"");
+                diag(ctx, "safety ask: " + summary);
+                speak(ctx, CommandEngine.locStyle(style,
+                        "Wait - this step will " + summary + ". Shall I do it? Say yes or no.",
+                        "দাঁড়াও, এই ধাপে " + summary + " হবে। করবো? হ্যাঁ বা না বলো।",
+                        "रुको, इस कदम में " + summary + " होगा। करूँ? हाँ या ना बोलो।",
+                        "Darao, ei dhape " + summary + " hobe. Korbo? Ha ba na bolo.",
+                        "Ruko, is kadam mein " + summary + " hoga. Karun? Haan ya na bolo."));
+                return;
+            }
+
+            boolean ok = true;
+            String resultNote;
+            switch (type) {
+                case "done": {
+                    String evidence = act.optString("evidence", "").trim();
+                    active = false;
+                    diag(ctx, "done at step " + step + ": " + evidence);
+                    speak(ctx, doneText(style, say, evidence));
+                    return;
+                }
+                case "ask_user": {
+                    pendingKind = P_ASK;
+                    pendingTask = task;
+                    pendingStep = step;
+                    pendingHistory = new ArrayList<>(history);
+                    pendingStartedAt = startedAt;
+                    pendingUntil = System.currentTimeMillis() + PENDING_MS;
+                    active = false;
+                    String q = say.isEmpty() ? target : say;
+                    diag(ctx, "ask user: " + q);
+                    speak(ctx, q);
+                    return;
+                }
+                case "open_app":
+                    ok = CommandEngine.openApp(ctx, target);
+                    resultNote = ok ? "opened " + target : "app not found " + target;
+                    break;
+                case "tap_text": {
+                    String hit = BlackMaskAccessibilityService.agentTapText(target);
+                    ok = !hit.isEmpty();
+                    resultNote = ok ? "tapped " + hit : "not found: " + target;
+                    break;
+                }
+                case "tap_xy": {
+                    int x = act.optInt("x", -1), y = act.optInt("y", -1);
+                    ok = x >= 0 && y >= 0
+                            && BlackMaskAccessibilityService.agentTapAt(x, y);
+                    resultNote = "tap " + x + "," + y;
+                    break;
+                }
+                case "type_text": {
+                    if (BlackMaskAccessibilityService.hasPasswordField()) {
+                        pendingKind = P_ASK;
+                        pendingTask = task;
+                        pendingStep = step;
+                        pendingHistory = new ArrayList<>(history);
+                        pendingStartedAt = startedAt;
+                        pendingUntil = System.currentTimeMillis() + PENDING_MS;
+                        active = false;
+                        diag(ctx, "password field - user must type");
+                        speak(ctx, CommandEngine.locStyle(style,
+                                "This is a password or OTP box. I will never type that - you type it yourself, then say done.",
+                                "এটা পাসওয়ার্ড বা OTP-র ঘর। এটা আমি কখনো লিখবো না, তুমি নিজে লেখো, তারপর বলো হয়ে গেছে।",
+                                "यह पासवर्ड या OTP का बॉक्स है। यह मैं कभी नहीं लिखूँगा, तुम खुद लिखो, फिर बोलो हो गया।",
+                                "Eta password ba OTP-r ghor. Eta ami kokhono likhbo na, tumi nije lekho, tarpor bolo hoye geche.",
+                                "Yeh password ya OTP ka box hai. Yeh main kabhi nahi likhunga, tum khud likho, phir bolo ho gaya."));
+                        return;
+                    }
+                    ok = BlackMaskAccessibilityService.typeIntoMessageField(text);
+                    resultNote = ok ? "typed" : "no text field";
+                    break;
+                }
+                case "scroll":
+                    ok = "up".equalsIgnoreCase(target)
+                            ? BlackMaskAccessibilityService.scrollScreenBackward()
+                            : BlackMaskAccessibilityService.scrollScreenForward();
+                    resultNote = "scrolled " + target;
+                    break;
+                case "back":
+                    ok = BlackMaskAccessibilityService.doGlobal("back");
+                    resultNote = "back";
+                    break;
+                case "wait":
+                    resultNote = "waited";
+                    break;
+                default:
+                    ok = false;
+                    resultNote = "unknown action " + type;
+                    break;
+            }
+            history.add("Step " + step + ": " + type + " " + target
+                    + (text.isEmpty() ? "" : " \"" + abbrev(text) + "\"")
+                    + " -> " + resultNote);
+            if (history.size() > 14) history.remove(0);
+            if (!say.isEmpty() && step % 3 == 0) speak(ctx, say);
+            sleep(1400);
+            if (gen != generation) return;
+        }
+    }
+
+    // ---------------- safety ----------------
+
+    /** Non-null when this action needs Arif's হ্যাঁ first. */
+    private static String dangerReason(String type, String target,
+                                       String text, String task) {
+        String t = (target + " " + text).toLowerCase(Locale.ENGLISH);
+        String[] send = {"send", "পাঠাও", "পাঠান", "भेजें", "भेजो", "pathao", "bhejo"};
+        String[] pay = {"pay", "payment", "buy", "order", "place order",
+                "checkout", "কিনুন", "অর্ডার", "টাকা দিন", "पेमेंट", "खरीदें",
+                "ऑर्डर", "upi", "paytm", "gpay", "phonepe"};
+        String[] del = {"delete", "remove", "মুছুন", "মুছে", "हटाएं", "मिटाएं"};
+        String[] call = {"call", "কল করুন", "কল করো", "कॉल"};
+        String[] security = {"password", "pin", "otp", "fingerprint",
+                "face unlock", "পাসওয়ার্ড", "पासवर्ड", "factory reset",
+                "reset phone", "erase"};
+        if (type.startsWith("tap")) {
+            for (String w : send) if (t.contains(w)) return "send the message";
+            for (String w : pay) if (t.contains(w)) return "pay / place the order";
+            for (String w : del) if (t.contains(w)) return "delete it";
+            for (String w : call) if (t.contains(w)) return "make the call";
+            for (String w : security) if (t.contains(w)) return "open a security setting";
+        }
+        if (type.equals("type_text")) {
+            // Typing personal data (long digit runs) needs a yes.
+            String digits = text.replaceAll("[^0-9]", "");
+            if (digits.length() >= 10) return "type this number";
+        }
+        return null;
+    }
+
+    private static boolean isBankingPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        String p = pkg.toLowerCase(Locale.ENGLISH);
+        String[] bad = {"bank", "paytm", "phonepe", "gpay", "google.android.apps.nbu",
+                "bhim", "upi", "sbi", "hdfc", "icici", "axis", "kotak",
+                "payzapp", "mobikwik", "freecharge", "amazon.mShop",
+                "cred", "razorpay", "wallet"};
+        for (String b : bad) if (p.contains(b)) return true;
+        return false;
+    }
+
+    // ---------------- AI planning ----------------
+
+    private static String planPrompt(String task, String pkg, String screen,
+                                     List<String> history, int style) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are the Screen Agent inside Black Mask AI on Arif's Android phone. ")
+          .append("Task (his words): ").append(task).append("\n")
+          .append("Foreground app package: ").append(pkg).append("\n")
+          .append("Visible screen items (text | kind | centre x,y):\n")
+          .append(screen).append("\n");
+        if (!history.isEmpty()) {
+            sb.append("Steps already done:\n");
+            for (String h : history) sb.append("- ").append(h).append("\n");
+        }
+        sb.append("Choose exactly ONE next action to move toward the task. ")
+          .append("Reply ONLY JSON, no other words: ")
+          .append("{\"action\":\"tap_text|tap_xy|type_text|scroll|back|open_app|wait|ask_user|done\",")
+          .append("\"target\":\"exact visible text to tap, or app name, or up/down for scroll\",")
+          .append("\"text\":\"text to type (type_text only)\",\"x\":0,\"y\":0,")
+          .append("\"say\":\"one short progress line in ")
+          .append(CommandEngine.stylePromptName(style)).append("\",")
+          .append("\"evidence\":\"for done: what on screen proves it\"}\n")
+          .append("Rules: tap_text target must copy visible text exactly. ")
+          .append("Use open_app first if the needed app is not open. ")
+          .append("Never type passwords or OTP. Before send/pay/delete/call, ")
+          .append("still return that tap action - the app itself asks his permission. ")
+          .append("Say done ONLY when screen items prove the task finished. ")
+          .append("If you need information only Arif knows, use ask_user with the question in say. ")
+          .append("If the needed item is not visible, scroll or back instead of guessing coordinates.");
+        return sb.toString();
+    }
+
+    private static String screenForAi(String pkg,
+            List<BlackMaskAccessibilityService.AgentNode> nodes) {
+        StringBuilder sb = new StringBuilder();
+        int cap = 2600;
+        for (BlackMaskAccessibilityService.AgentNode n : nodes) {
+            String kind = n.password ? "password"
+                    : n.editable ? "text-field"
+                    : n.checkable ? (n.checked ? "switch-on" : "switch-off")
+                    : n.clickable ? "button" : "text";
+            String line = "- " + (n.text.isEmpty() ? "(no label)" : n.text)
+                    + " | " + kind + " | " + n.cx + "," + n.cy;
+            if (sb.length() + line.length() + 1 > cap) break;
+            sb.append(line).append("\n");
+        }
+        if (sb.length() == 0) sb.append("(no readable items - secure or empty screen)\n");
+        return sb.toString();
+    }
+
+    private static JSONObject parseAction(String raw) {
+        if (raw == null) return null;
+        int a = raw.indexOf('{'), b = raw.lastIndexOf('}');
+        if (a < 0 || b <= a) return null;
+        try {
+            JSONObject j = new JSONObject(raw.substring(a, b + 1));
+            if (j.optString("action", "").trim().isEmpty()) return null;
+            return j;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String aiTimed(Context ctx, String prompt, int seconds) {
+        try {
+            java.util.concurrent.ExecutorService ex =
+                    java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                        Thread th = new Thread(r);
+                        th.setDaemon(true);
+                        return th;
+                    });
+            java.util.concurrent.Future<String> f =
+                    ex.submit(() -> CommandEngine.aiChatReply(ctx, prompt));
+            String out = null;
+            try {
+                out = f.get(seconds, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception timeout) {
+                f.cancel(true);
+            }
+            ex.shutdownNow();
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------------- small helpers ----------------
+
+    private static void diag(Context ctx, String line) {
+        JarvisService.logLine(ctx, "BLACK MASK", "🤖 Agent check: " + line);
+        try {
+            ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
+                    .putString("diag_last_agent", line).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private static void speak(Context ctx, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        JarvisService.logLine(ctx, "BLACK MASK", text);
+        JarvisService.speakText(ctx, text);
+    }
+
+    private static String stuckText(int style, String near) {
+        String base = CommandEngine.locStyle(style,
+                "I am stuck on this screen and cannot go further safely.",
+                "এই স্ক্রিনে আটকে গেছি, নিরাপদে আর এগোতে পারছি না।",
+                "इस स्क्रीन पर अटक गया हूँ, सुरक्षित आगे नहीं बढ़ सकता।",
+                "Ei screen e atke gechi, nirapode ar egote parchi na.",
+                "Is screen par atak gaya hoon, surakshit aage nahi badh sakta.");
+        if (near != null && !near.isEmpty()) {
+            base += CommandEngine.locStyle(style,
+                    " You can tap: " + near,
+                    " তুমি চাইলে চাপ দিতে পারো: " + near,
+                    " तुम चाहो तो दबा सकते हो: " + near,
+                    " Tumi chaile chap dite paro: " + near,
+                    " Tum chaho to daba sakte ho: " + near);
+        }
+        return base;
+    }
+
+    private static String doneText(int style, String say, String evidence) {
+        if (say != null && !say.isEmpty()) return say;
+        String base = CommandEngine.locStyle(style,
+                "Done, the work is finished.",
+                "হয়ে গেছে, কাজটা শেষ।",
+                "हो गया, काम पूरा हुआ।",
+                "Hoye geche, kajta shesh.",
+                "Ho gaya, kaam poora hua.");
+        if (evidence != null && !evidence.isEmpty()) base += " " + evidence;
+        return base;
+    }
+
+    private static String firstLabel(
+            List<BlackMaskAccessibilityService.AgentNode> nodes) {
+        if (nodes == null) return "";
+        for (BlackMaskAccessibilityService.AgentNode n : nodes) {
+            if (n.clickable && !n.text.isEmpty() && !n.password) return n.text;
+        }
+        return "";
+    }
+
+    private static String abbrev(String s) {
+        if (s == null) return "";
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+    }
+}
