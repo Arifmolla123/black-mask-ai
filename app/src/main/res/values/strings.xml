@@ -94,7 +94,7 @@
     <string name="keep_alive">⚡ Keep alive in background</string>
     <string name="key_input_hint">Gemini API key (free)</string>
     <string name="charging_sms">SMS to caller while charging</string>
-    <string name="charging_sms_desc">Phone on charge + missed call = caller gets an SMS that the owner's phone was charging, signed Black Mask AI. Once per number in 2 hours. SMS charge may apply from your SIM.</string>
+    <string name="charging_sms_desc">Phone on charge + missed call = caller gets an SMS that the owner\'s phone was charging, signed Black Mask AI. Once per number in 2 hours. SMS charge may apply from your SIM.</string>
     <string name="missed_sms">Missed call auto-SMS</string>
     <string name="missed_sms_desc">If you don\'t answer, it sends an SMS saying \'I will call back later\'</string>
     <string name="morning_briefing">Morning briefing at 7 AM</string>
