@@ -899,6 +899,14 @@ public class CommandEngine {
         if (ScreenAgent.handlePending(ctx, text, lang,
                 detectStyle(text, lang), reply)) return true;
 
+        // Screen Agent mid-task correction (v4.9.97): "ওটা নয়
+        // নিচেরটা" while it runs interrupts the plan before the
+        // next tap. Learned-work list/delete also lives here.
+        if (ScreenAgent.handleCorrection(ctx, text, lang,
+                detectStyle(text, lang), reply)) return true;
+        if (ScreenAgent.handleLearnedCommand(ctx, text, lang,
+                detectStyle(text, lang), reply)) return true;
+
         // Company email multi-turn (v4.9.71): answers to "কোন
         // কোম্পানি, কী সমস্যা?" / address yes-no / "পাঠাও" must be
         // consumed before any other branch sees a bare "হ্যাঁ".

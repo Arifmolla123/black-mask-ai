@@ -951,10 +951,14 @@ public class MainActivity extends Activity {
         String loc = cp.getString("diag_last_location", "");
         String net = cp.getString("diag_last_network", "");
         String alertSend = cp.getString("diag_last_alertsend", "");
+        String agent = getSharedPreferences("jarvis", MODE_PRIVATE)
+                .getString("diag_last_agent", "");
+        int learned = ScreenAgent.learnedCount(this);
         if (song.isEmpty() && email.isEmpty() && reminder.isEmpty()
                 && thief.isEmpty() && loc.isEmpty() && net.isEmpty()
-                && alertSend.isEmpty()) {
-            tv.setText(R.string.tools_diag_none);
+                && alertSend.isEmpty() && agent.isEmpty()) {
+            tv.setText(getString(R.string.tools_diag_none) + "\n"
+                    + getString(R.string.tools_agent_diag, "-", learned));
         } else {
             tv.setText(getString(R.string.tools_diag_label,
                     song.isEmpty() ? "-" : song,
@@ -963,7 +967,9 @@ public class MainActivity extends Activity {
                     thief.isEmpty() ? "-" : thief,
                     loc.isEmpty() ? "-" : loc,
                     net.isEmpty() ? "-" : net,
-                    alertSend.isEmpty() ? "-" : alertSend));
+                    alertSend.isEmpty() ? "-" : alertSend)
+                    + "\n" + getString(R.string.tools_agent_diag,
+                            agent.isEmpty() ? "-" : agent, learned));
         }
     }
 

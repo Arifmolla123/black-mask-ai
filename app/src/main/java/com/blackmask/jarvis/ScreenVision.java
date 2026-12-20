@@ -307,6 +307,77 @@ public class ScreenVision {
      * Returns {answer, errorKind}; raw HTTP JSON never surfaces. */
     private static String[] askGeminiVision(Context ctx, Bitmap bitmap,
                                             int style, String question) {
+        String q = question == null ? "" : question.trim();
+        String prompt = "This is a screenshot of the user's phone screen. "
+                + "Describe simply what is in the picture: the photo, video frame, "
+                + "poster, product, place or activity you see, and summarise any "
+                + "important visible text in short. If people are visible, describe "
+                + "only what they are doing - never try to name or identify a real "
+                + "person. Never read out passwords, OTPs, PINs, card or account "
+                + "numbers even if visible; skip secrets completely. "
+                + (q.isEmpty() ? ""
+                        : "The user asked: \"" + q + "\" - answer that question "
+                        + "from the picture first. ")
+                + "A few short plain sentences, no headings, no bullet points, "
+                + "no markdown. Reply ONLY in "
+                + CommandEngine.stylePromptName(style) + ", no other language.";
+        return askGeminiImage(ctx, bitmap, prompt);
+    }
+
+    /**
+     * Screen Agent vision planning (v4.9.97): screenshot + prompt to
+     * Gemini vision, synchronously (agent loop thread). Returns the
+     * raw model text or null when vision cannot run (no key, net
+     * off, sensitive screen, capture refused). The bitmap is held in
+     * memory only and recycled here - never stored. No
+     * MediaProjection fallback mid-task: a consent box would break
+     * the task, so a refused accessibility capture just falls back
+     * to node-tree planning in the agent.
+     */
+    public static String planAction(Context ctx, String prompt) {
+        if (!CommandEngine.isOnline(ctx) || !CommandEngine.hasGeminiKey(ctx)) {
+            return null;
+        }
+        List<String> items = BlackMaskAccessibilityService.collectScreenText(1);
+        if (looksSensitive(ctx, items)) {
+            diag(ctx, "vision planning refused: sensitive screen");
+            return null;
+        }
+        final Bitmap[] holder = new Bitmap[1];
+        final java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(1);
+        BlackMaskAccessibilityService.captureScreenshot(bitmap -> {
+            holder[0] = bitmap;
+            latch.countDown();
+        });
+        try {
+            if (!latch.await(6, java.util.concurrent.TimeUnit.SECONDS)) {
+                diag(ctx, "vision planning: capture timed out");
+                return null;
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        Bitmap bitmap = holder[0];
+        if (bitmap == null) {
+            diag(ctx, "vision planning: capture refused");
+            return null;
+        }
+        try {
+            String[] res = askGeminiImage(ctx, bitmap, prompt);
+            if (res[0] != null && !res[0].trim().isEmpty()) {
+                diag(ctx, "vision planning answered");
+                return res[0];
+            }
+            diag(ctx, "vision planning failed: " + res[1]);
+            return null;
+        } finally {
+            bitmap.recycle(); // never stored
+        }
+    }
+
+    private static String[] askGeminiImage(Context ctx, Bitmap bitmap,
+                                           String prompt) {
         String key = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
                 .getString("gemini_key", "");
         if (key.isEmpty()) return new String[]{null, "key empty"};
@@ -328,20 +399,6 @@ public class ScreenVision {
         } catch (Exception e) {
             return new String[]{null, "net"};
         }
-        String q = question == null ? "" : question.trim();
-        String prompt = "This is a screenshot of the user's phone screen. "
-                + "Describe simply what is in the picture: the photo, video frame, "
-                + "poster, product, place or activity you see, and summarise any "
-                + "important visible text in short. If people are visible, describe "
-                + "only what they are doing - never try to name or identify a real "
-                + "person. Never read out passwords, OTPs, PINs, card or account "
-                + "numbers even if visible; skip secrets completely. "
-                + (q.isEmpty() ? ""
-                        : "The user asked: \"" + q + "\" - answer that question "
-                        + "from the picture first. ")
-                + "A few short plain sentences, no headings, no bullet points, "
-                + "no markdown. Reply ONLY in "
-                + CommandEngine.stylePromptName(style) + ", no other language.";
         String lastErr = "net";
         Set<String> tried = new HashSet<>();
         for (int round = 0; round < 2; round++) {

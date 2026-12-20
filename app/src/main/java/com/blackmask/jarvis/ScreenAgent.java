@@ -1,7 +1,9 @@
 package com.blackmask.jarvis;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -9,7 +11,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Screen Agent (v4.9.96): Arif says a task, the app looks at the
+ * Screen Agent (v4.9.96, advanced v4.9.97): Arif says a task, the
+ * app looks at the
  * screen (accessibility node tree), asks the AI for ONE next action,
  * taps/types/scrolls itself, looks again - up to 12 steps / ~90s -
  * until the task is done or it honestly says where it is stuck.
@@ -39,7 +42,14 @@ public class ScreenAgent {
     private static volatile int pendingStep = 0;
     private static volatile List<String> pendingHistory = new ArrayList<>();
     private static volatile long pendingStartedAt = 0;
+    private static volatile JSONArray pendingExecuted = new JSONArray();
+    private static volatile JSONArray pendingReplay = null;
+    private static volatile int pendingReplayIdx = 0;
     private static volatile int savedLang = 1, savedStyle = 1;
+
+    // Mid-task correction (v4.9.97): his words while the agent is
+    // running; the loop picks it up before the next tap and replans.
+    private static volatile String correction = null;
 
     public static boolean isActive() { return active; }
 
@@ -47,6 +57,7 @@ public class ScreenAgent {
         generation++;
         active = false;
         pendingKind = P_NONE;
+        correction = null;
     }
 
     // ---------------- triggers ----------------
@@ -147,7 +158,8 @@ public class ScreenAgent {
             List<String> hist = new ArrayList<>(pendingHistory);
             hist.add("User answered: " + text.trim());
             runLoop(ctx, pendingTask, lang, style, reply,
-                    pendingStep, hist, pendingStartedAt, null);
+                    pendingStep, hist, pendingStartedAt, null,
+                    pendingExecuted, pendingReplay, pendingReplayIdx);
             return true;
         }
         if (isYes(text)) {
@@ -158,7 +170,8 @@ public class ScreenAgent {
                 List<String> hist = new ArrayList<>(pendingHistory);
                 runLoop(ctx, pendingTask, lang, style, reply,
                         pendingStep, hist, pendingStartedAt,
-                        pendingActionJson);
+                        pendingActionJson, pendingExecuted,
+                        pendingReplay, pendingReplayIdx);
             }
             return true;
         }
@@ -183,7 +196,8 @@ public class ScreenAgent {
                                 int style, CommandEngine.Reply reply) {
         if (!BlackMaskAccessibilityService.isEnabled(ctx)
                 || !BlackMaskAccessibilityService.isRunning()) return false;
-        if (!CommandEngine.isOnline(ctx)) return false;
+        if (!CommandEngine.isOnline(ctx)
+                && findLearned(ctx, task) == null) return false;
         pendingKind = P_OFFER;
         pendingTask = task;
         pendingUntil = System.currentTimeMillis() + PENDING_MS;
@@ -219,7 +233,8 @@ public class ScreenAgent {
                     "Screen ke kaam ke liye auto-tap chalu chahiye. Settings mein jaakar Black Mask AI ka auto-tap (Accessibility) chalu karo, phir bolo."));
             return;
         }
-        if (!CommandEngine.isOnline(ctx)) {
+        JSONObject learned = findLearned(ctx, task.trim());
+        if (!CommandEngine.isOnline(ctx) && learned == null) {
             reply.say(CommandEngine.locStyle(style,
                     "Net is off. Screen work needs net to think each step. Turn the net on and say it again.",
                     "নেট বন্ধ আছে। স্ক্রিনের কাজে প্রতিটা ধাপ ভাবতে নেট লাগে। নেট চালু করে আবার বলো।",
@@ -228,14 +243,28 @@ public class ScreenAgent {
                     "Net band hai. Screen ke kaam mein har kadam sochne ke liye net chahiye. Net chalu karke phir bolo."));
             return;
         }
-        reply.say(CommandEngine.locStyle(style,
-                "Okay, looking at the screen and doing it step by step. Say stop any time to stop me.",
-                "ঠিক আছে, স্ক্রিন দেখে ধাপে ধাপে করে দিচ্ছি। থামাতে চাইলে বলো থামো।",
-                "ठीक है, स्क्रीन देखकर कदम-कदम करके दे रहा हूँ। रोकना हो तो रुको बोलो।",
-                "Thik ache, screen dekhe dhape dhape kore dichhi. Thamate chaile bolo thamo.",
-                "Theek hai, screen dekhkar kadam-kadam karke de raha hoon. Rokna ho to ruko bolo."));
+        JSONArray replay = learned == null ? null
+                : learned.optJSONArray("steps");
+        if (replay != null && replay.length() > 0) {
+            reply.say(CommandEngine.locStyle(style,
+                    "I learned this work before, doing it the same way. Say stop any time to stop me.",
+                    "আগে শিখেছিলাম, সেভাবেই করছি। থামাতে চাইলে বলো থামো।",
+                    "पहले सीखा था, वैसे ही कर रहा हूँ। रोकना हो तो रुको बोलो।",
+                    "Age shikhechilam, shebhabei korchi. Thamate chaile bolo thamo.",
+                    "Pehle seekha tha, waise hi kar raha hoon. Rokna ho to ruko bolo."));
+        } else {
+            replay = null;
+            reply.say(CommandEngine.locStyle(style,
+                    "Okay, looking at the screen and doing it step by step. Say stop any time to stop me.",
+                    "ঠিক আছে, স্ক্রিন দেখে ধাপে ধাপে করে দিচ্ছি। থামাতে চাইলে বলো থামো।",
+                    "ठीक है, स्क्रीन देखकर कदम-कदम करके दे रहा हूँ। रोकना हो तो रुको बोलो।",
+                    "Thik ache, screen dekhe dhape dhape kore dichhi. Thamate chaile bolo thamo.",
+                    "Theek hai, screen dekhkar kadam-kadam karke de raha hoon. Rokna ho to ruko bolo."));
+        }
+        correction = null;
         runLoop(ctx, task.trim(), lang, style, reply, 0,
-                new ArrayList<>(), System.currentTimeMillis(), null);
+                new ArrayList<>(), System.currentTimeMillis(), null,
+                new JSONArray(), replay, 0);
     }
 
     // ---------------- the loop ----------------
@@ -243,7 +272,9 @@ public class ScreenAgent {
     private static void runLoop(Context ctx, String task, int lang,
                                 int style, CommandEngine.Reply reply,
                                 int fromStep, List<String> history,
-                                long startedAt, String approvedActionJson) {
+                                long startedAt, String approvedActionJson,
+                                JSONArray executed, JSONArray replay,
+                                int replayIdx) {
         final Context app = ctx.getApplicationContext();
         final int gen = ++generation;
         active = true;
@@ -252,7 +283,8 @@ public class ScreenAgent {
         Thread th = new Thread(() -> {
             try {
                 loop(app, task, lang, style, reply, fromStep, history,
-                        startedAt, approvedActionJson, gen);
+                        startedAt, approvedActionJson, gen, executed,
+                        replay, replayIdx);
             } catch (Exception e) {
                 if (gen == generation) {
                     active = false;
@@ -268,10 +300,39 @@ public class ScreenAgent {
     private static void loop(Context ctx, String task, int lang, int style,
                              CommandEngine.Reply reply, int step,
                              List<String> history, long startedAt,
-                             String approvedActionJson, int gen) {
+                             String approvedActionJson, int gen,
+                             JSONArray executed, JSONArray replay,
+                             int replayIdx) {
         String lastHash = "";
         int stuck = 0;
+        boolean lastFailed = false;
+        boolean visionNoteSaid = false;
         while (gen == generation) {
+            // Mid-task correction (v4.9.97): his words interrupt the
+            // plan before the next tap; replay is dropped, the next
+            // planning step hears the correction.
+            String corr = correction;
+            if (corr != null) {
+                correction = null;
+                if (isStopCorrection(corr)) {
+                    active = false;
+                    diag(ctx, "stopped by correction: " + corr);
+                    speak(ctx, CommandEngine.locStyle(style,
+                            "Stopped.",
+                            "থামলাম।",
+                            "रुक गया।",
+                            "Thamlam.",
+                            "Ruk gaya."));
+                    return;
+                }
+                history.add("User correction mid-task (follow this now): "
+                        + corr);
+                if (history.size() > 14) history.remove(0);
+                replay = null;
+                stuck = 0;
+                lastHash = "";
+                diag(ctx, "correction heard: " + corr);
+            }
             if (step >= MAX_STEPS
                     || System.currentTimeMillis() - startedAt > MAX_MS) {
                 active = false;
@@ -296,12 +357,53 @@ public class ScreenAgent {
                         "Yeh bank ya payment app hai. Tumhari suraksha ke liye yahan main kuch tap nahi karunga, yeh hissa tum khud karo."));
                 return;
             }
-            JSONObject act;
+            JSONObject act = null;
+            boolean fromVision = false;
             if (approvedActionJson != null) {
                 act = parseAction(approvedActionJson);
                 approvedActionJson = null;
                 if (act == null) { active = false; return; }
-            } else {
+            } else if (replay != null && replayIdx < replay.length()) {
+                // Learned replay (v4.9.97): verify the screen still
+                // shows what this step expects; mismatch drops to
+                // normal AI planning, never blind taps.
+                JSONObject cand = replay.optJSONObject(replayIdx);
+                List<BlackMaskAccessibilityService.AgentNode> nodes =
+                        BlackMaskAccessibilityService.agentSnapshot();
+                if (cand != null && nodes != null
+                        && replayStepFits(cand, nodes)) {
+                    act = parseAction(cand.toString());
+                    replayIdx++;
+                    diag(ctx, "learned replay step " + replayIdx + "/"
+                            + replay.length());
+                } else {
+                    diag(ctx, "learned step mismatch - back to thinking");
+                    history.add("Learned steps no longer match the "
+                            + "screen; plan fresh from here.");
+                    replay = null;
+                    speak(ctx, CommandEngine.locStyle(style,
+                            "The learned steps do not match this screen, so I am looking and thinking again.",
+                            "শেখা ধাপগুলো এই স্ক্রিনে মিললো না, তাই দেখে আবার ভাবছি।",
+                            "सीखे कदम इस स्क्रीन से नहीं मिले, इसलिए देखकर फिर सोच रहा हूँ।",
+                            "Shekha dhapgulo ei screen e millo na, tai dekhe abar bhabchi.",
+                            "Seekhe kadam is screen se nahi mile, isliye dekhkar phir soch raha hoon."));
+                }
+            }
+            if (act == null && approvedActionJson == null) {
+                if (replay != null && replayIdx >= replay.length()) {
+                    // Learned steps all replayed.
+                    replay = null;
+                    if (!CommandEngine.isOnline(ctx)) {
+                        active = false;
+                        saveLearned(ctx, task, pkg, executed);
+                        diag(ctx, "done by learned steps (offline)");
+                        speak(ctx, doneText(style, "", ""));
+                        return;
+                    }
+                    history.add("Learned steps replayed fully; verify "
+                            + "from the screen whether the task is done, "
+                            + "else continue planning.");
+                }
                 List<BlackMaskAccessibilityService.AgentNode> nodes =
                         BlackMaskAccessibilityService.agentSnapshot();
                 if (nodes == null) {
@@ -313,15 +415,47 @@ public class ScreenAgent {
                 String hash = Integer.toHexString(screen.hashCode());
                 if (hash.equals(lastHash)) stuck++; else stuck = 0;
                 lastHash = hash;
-                if (stuck >= 2) {
+                if (stuck >= 3) {
                     active = false;
                     diag(ctx, "stuck at step " + step + " in " + pkg);
                     speak(ctx, stuckText(style, firstLabel(nodes)));
                     return;
                 }
                 String prompt = planPrompt(task, pkg, screen, history, style);
-                String raw = aiTimed(ctx, prompt, 25);
+                // Vision planning (v4.9.97): sparse/icon-heavy screen,
+                // stuck once, or last action failed -> look at the
+                // picture too. No key: node-only + one plain note.
+                boolean sparse = isSparse(nodes);
+                String raw = null;
+                if (sparse || stuck >= 1 || lastFailed) {
+                    if (CommandEngine.hasGeminiKey(ctx)) {
+                        raw = ScreenVision.planAction(ctx, prompt
+                                + "\nA screenshot of the screen is attached. "
+                                + "Use the picture for icons/images with no "
+                                + "label. For tap_xy, x and y MUST be "
+                                + "0-1000 relative coordinates (0,0 top-left, "
+                                + "1000,1000 bottom-right). Prefer tap_text "
+                                + "when a label is visible.");
+                        if (raw != null) {
+                            fromVision = true;
+                            diag(ctx, "vision planning used (sparse="
+                                    + sparse + " stuck=" + stuck
+                                    + " lastFailed=" + lastFailed + ")");
+                        }
+                    } else if (!visionNoteSaid) {
+                        visionNoteSaid = true;
+                        diag(ctx, "vision planning skipped: no Gemini key");
+                        speak(ctx, CommandEngine.locStyle(style,
+                                "This screen has mostly icons. With your free Gemini key saved I could also look at the picture; for now I am going by the labels.",
+                                "এই স্ক্রিনে বেশিরভাগ আইকন। ফ্রি Gemini key সেভ থাকলে ছবি দেখেও ভাবতে পারতাম; এখন লেখা দেখেই এগোচ্ছি।",
+                                "इस स्क्रीन पर ज़्यादातर आइकन हैं। फ्री Gemini key सेव होती तो तस्वीर देखकर भी सोच सकता; अभी लिखा देखकर बढ़ रहा हूँ।",
+                                "Ei screen e beshirbhag icon. Free Gemini key save thakle chhobi dekheo bhabte partam; ekhon lekha dekhei egochhi.",
+                                "Is screen par zyadatar icon hain. Free Gemini key save hoti to tasveer dekhkar bhi soch sakta; abhi likha dekhkar badh raha hoon."));
+                    }
+                }
+                if (raw == null) raw = aiTimed(ctx, prompt, 25);
                 if (gen != generation) return;
+                if (correction != null) continue; // replan with his words
                 act = parseAction(raw);
                 if (act == null) {
                     active = false;
@@ -335,6 +469,7 @@ public class ScreenAgent {
                     return;
                 }
             }
+            if (act == null) { active = false; return; }
             step++;
             String type = act.optString("action", "").trim().toLowerCase(Locale.ENGLISH);
             String target = act.optString("target", "").trim();
@@ -356,6 +491,9 @@ public class ScreenAgent {
                 pendingStep = step - 1;
                 pendingHistory = new ArrayList<>(history);
                 pendingStartedAt = startedAt;
+                pendingExecuted = executed;
+                pendingReplay = replay;
+                pendingReplayIdx = replayIdx;
                 pendingUntil = System.currentTimeMillis() + PENDING_MS;
                 active = false;
                 String summary = danger + (target.isEmpty() ? "" : " (" + target + ")")
@@ -376,6 +514,7 @@ public class ScreenAgent {
                 case "done": {
                     String evidence = act.optString("evidence", "").trim();
                     active = false;
+                    saveLearned(ctx, task, pkg, executed);
                     diag(ctx, "done at step " + step + ": " + evidence);
                     speak(ctx, doneText(style, say, evidence));
                     return;
@@ -386,6 +525,9 @@ public class ScreenAgent {
                     pendingStep = step;
                     pendingHistory = new ArrayList<>(history);
                     pendingStartedAt = startedAt;
+                pendingExecuted = executed;
+                pendingReplay = replay;
+                pendingReplayIdx = replayIdx;
                     pendingUntil = System.currentTimeMillis() + PENDING_MS;
                     active = false;
                     String q = say.isEmpty() ? target : say;
@@ -405,6 +547,14 @@ public class ScreenAgent {
                 }
                 case "tap_xy": {
                     int x = act.optInt("x", -1), y = act.optInt("y", -1);
+                    if (fromVision && x >= 0 && y >= 0) {
+                        android.util.DisplayMetrics dm = ctx.getResources()
+                                .getDisplayMetrics();
+                        x = Math.round(x / 1000f * dm.widthPixels);
+                        y = Math.round(y / 1000f * dm.heightPixels);
+                        try { act.put("x", x); act.put("y", y); }
+                        catch (Exception ignored) {}
+                    }
                     ok = x >= 0 && y >= 0
                             && BlackMaskAccessibilityService.agentTapAt(x, y);
                     resultNote = "tap " + x + "," + y;
@@ -417,6 +567,9 @@ public class ScreenAgent {
                         pendingStep = step;
                         pendingHistory = new ArrayList<>(history);
                         pendingStartedAt = startedAt;
+                pendingExecuted = executed;
+                pendingReplay = replay;
+                pendingReplayIdx = replayIdx;
                         pendingUntil = System.currentTimeMillis() + PENDING_MS;
                         active = false;
                         diag(ctx, "password field - user must type");
@@ -454,10 +607,289 @@ public class ScreenAgent {
                     + (text.isEmpty() ? "" : " \"" + abbrev(text) + "\"")
                     + " -> " + resultNote);
             if (history.size() > 14) history.remove(0);
+            lastFailed = !ok;
+            if (ok && !type.equals("wait")) {
+                try {
+                    JSONObject rec = new JSONObject();
+                    rec.put("action", type);
+                    if (!target.isEmpty()) rec.put("target", target);
+                    if (!text.isEmpty()) rec.put("text", text);
+                    if (type.equals("tap_xy")) {
+                        rec.put("x", act.optInt("x", -1));
+                        rec.put("y", act.optInt("y", -1));
+                    }
+                    executed.put(rec);
+                } catch (Exception ignored) {}
+            }
             if (!say.isEmpty() && step % 3 == 0) speak(ctx, say);
-            sleep(1400);
+            // Interruptible settle: a correction or stop cuts it short.
+            for (int w = 0; w < 7 && gen == generation
+                    && correction == null; w++) sleep(200);
             if (gen != generation) return;
         }
+    }
+
+    // ---------------- vision trigger ----------------
+
+    /** Icon-heavy / label-poor screen: vision planning helps. */
+    private static boolean isSparse(
+            List<BlackMaskAccessibilityService.AgentNode> nodes) {
+        if (nodes == null || nodes.isEmpty()) return true;
+        int labelledClickable = 0, chars = 0;
+        for (BlackMaskAccessibilityService.AgentNode n : nodes) {
+            chars += n.text.length();
+            if (n.clickable && !n.text.isEmpty()
+                    && !n.text.startsWith("[")) labelledClickable++;
+        }
+        return labelledClickable < 4 || chars < 40
+                || BlackMaskAccessibilityService.hasLargeImage();
+    }
+
+    // ---------------- learned steps (v4.9.97) ----------------
+
+    private static final String LEARNED_PREF = "agent_learned_tasks";
+
+    private static JSONArray loadLearned(Context ctx) {
+        try {
+            String raw = ctx.getSharedPreferences("jarvis",
+                    Context.MODE_PRIVATE).getString(LEARNED_PREF, "[]");
+            return new JSONArray(raw);
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private static void storeLearned(Context ctx, JSONArray arr) {
+        try {
+            ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE).edit()
+                    .putString(LEARNED_PREF, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static int learnedCount(Context ctx) {
+        return loadLearned(ctx).length();
+    }
+
+    /** Save a verified-done task's steps for fast replay. Same
+     * task replaces its old entry; cap 20, newest first. */
+    private static void saveLearned(Context ctx, String task, String pkg,
+                                    JSONArray executed) {
+        if (executed == null || executed.length() == 0) return;
+        // Never learn steps that typed personal data (long numbers).
+        for (int i = 0; i < executed.length(); i++) {
+            JSONObject st = executed.optJSONObject(i);
+            if (st != null && "type_text".equals(st.optString("action"))
+                    && st.optString("text", "")
+                            .replaceAll("[^0-9]", "").length() >= 10) {
+                diag(ctx, "learned steps not saved: typed personal data");
+                return;
+            }
+        }
+        try {
+            JSONArray arr = loadLearned(ctx);
+            JSONArray out = new JSONArray();
+            JSONObject entry = new JSONObject();
+            entry.put("task", task);
+            entry.put("pkg", pkg == null ? "" : pkg);
+            entry.put("steps", executed);
+            entry.put("when", System.currentTimeMillis());
+            out.put(entry);
+            for (int i = 0; i < arr.length() && out.length() < 20; i++) {
+                JSONObject e = arr.optJSONObject(i);
+                if (e == null) continue;
+                if (similarity(task, e.optString("task", "")) >= 0.85) {
+                    continue; // replaced by the fresh entry
+                }
+                out.put(e);
+            }
+            storeLearned(ctx, out);
+            diag(ctx, "learned steps saved (" + executed.length()
+                    + " steps) for: " + task);
+        } catch (Exception ignored) {}
+    }
+
+    /** Best learned entry for a similar task, else null. */
+    public static JSONObject findLearned(Context ctx, String task) {
+        if (task == null) return null;
+        JSONArray arr = loadLearned(ctx);
+        JSONObject best = null;
+        double bestScore = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject e = arr.optJSONObject(i);
+            if (e == null) continue;
+            double sc = similarity(task, e.optString("task", ""));
+            if (sc > bestScore) { bestScore = sc; best = e; }
+        }
+        return bestScore >= 0.5 ? best : null;
+    }
+
+    private static java.util.Set<String> keywords(String text) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (text == null) return out;
+        String[] stop = {"এটা", "করে", "দাও", "করো", "স্ক্রিনে", "স্ক্রিন",
+                "দেখে", "the", "a", "an", "do", "this", "on", "screen",
+                "kar", "do", "yeh", "ye", "koro", "dao", "eta", "করে দাও"};
+        for (String w : text.toLowerCase(Locale.ENGLISH)
+                .split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() < 2) continue;
+            boolean isStop = false;
+            for (String st : stop) if (st.equals(w)) { isStop = true; break; }
+            if (!isStop) out.add(w);
+        }
+        return out;
+    }
+
+    private static double similarity(String a, String b) {
+        java.util.Set<String> ka = keywords(a), kb = keywords(b);
+        if (ka.isEmpty() || kb.isEmpty()) return 0;
+        int inter = 0;
+        for (String w : ka) if (kb.contains(w)) inter++;
+        int union = ka.size() + kb.size() - inter;
+        return union == 0 ? 0 : (double) inter / union;
+    }
+
+    /** Replay step still fits this screen? tap_text needs its label
+     * visible, type_text needs an editable field; open_app/scroll/
+     * back/tap_xy always fit. Safety gates still run after this. */
+    private static boolean replayStepFits(JSONObject step,
+            List<BlackMaskAccessibilityService.AgentNode> nodes) {
+        String type = step.optString("action", "");
+        switch (type) {
+            case "open_app":
+            case "scroll":
+            case "back":
+            case "tap_xy":
+            case "wait":
+                return true;
+            case "type_text":
+                for (BlackMaskAccessibilityService.AgentNode n : nodes) {
+                    if (n.editable && !n.password) return true;
+                }
+                return false;
+            case "tap_text": {
+                String want = step.optString("target", "")
+                        .trim().toLowerCase(Locale.ENGLISH);
+                if (want.isEmpty()) return false;
+                for (BlackMaskAccessibilityService.AgentNode n : nodes) {
+                    if (!n.password && n.text.toLowerCase(Locale.ENGLISH)
+                            .contains(want)) return true;
+                }
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /** "শেখা কাজগুলো বলো" list / "শেখা কাজ মুছে দাও" delete.
+     * Returns true when the utterance belonged to this. */
+    public static boolean handleLearnedCommand(Context ctx, String text,
+            int lang, int style, CommandEngine.Reply reply) {
+        if (text == null) return false;
+        String low = text.toLowerCase(Locale.ENGLISH);
+        boolean about = text.contains("শেখা কাজ") || text.contains("শিখেছো")
+                || low.contains("learned task") || low.contains("learned work")
+                || text.contains("सीखा काम") || low.contains("seekha kaam")
+                || low.contains("shikhecho") || low.contains("shekha kaj");
+        if (!about) return false;
+        boolean delete = text.contains("মুছে") || text.contains("মুছো")
+                || low.contains("delete") || low.contains("forget")
+                || low.contains("muche") || text.contains("मिटा")
+                || text.contains("हटाओ");
+        JSONArray arr = loadLearned(ctx);
+        if (delete) {
+            storeLearned(ctx, new JSONArray());
+            diag(ctx, "learned tasks deleted (" + arr.length() + ")");
+            reply.say(CommandEngine.locStyle(style,
+                    "All learned screen work deleted.",
+                    "শেখা সব স্ক্রিনের কাজ মুছে দিলাম।",
+                    "सीखा सारा स्क्रीन काम मिटा दिया।",
+                    "Shekha sob screen er kaj muche dilam.",
+                    "Seekha saara screen kaam mita diya."));
+            return true;
+        }
+        if (arr.length() == 0) {
+            reply.say(CommandEngine.locStyle(style,
+                    "No learned screen work yet. When a screen task finishes well, I remember its steps for next time.",
+                    "এখনো কোনো শেখা স্ক্রিনের কাজ নেই। কোনো কাজ ঠিকমতো শেষ হলে ধাপগুলো মনে রেখে দেবো পরের বারের জন্য।",
+                    "अभी कोई सीखा स्क्रीन काम नहीं है। कोई काम ठीक से पूरा हो तो कदम याद रख लूँगा अगली बार के लिए।",
+                    "Ekhono kono shekha screen er kaj nei. Kono kaj thikmoto shesh hole dhapgulo mone rekhe debo porer barer jonno.",
+                    "Abhi koi seekha screen kaam nahi hai. Koi kaam theek se poora ho to kadam yaad rakh lunga agli baar ke liye."));
+            return true;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(CommandEngine.locStyle(style,
+                arr.length() + " learned screen work: ",
+                arr.length() + "টা শেখা স্ক্রিনের কাজ: ",
+                arr.length() + " सीखे स्क्रीन काम: ",
+                arr.length() + "ta shekha screen er kaj: ",
+                arr.length() + " seekhe screen kaam: "));
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject e = arr.optJSONObject(i);
+            if (e == null) continue;
+            if (i > 0) sb.append("; ");
+            sb.append(e.optString("task", ""));
+        }
+        sb.append(CommandEngine.locStyle(style,
+                ". Say delete learned tasks to remove them.",
+                "। মুছতে চাইলে বলো শেখা কাজ মুছে দাও।",
+                "। मिटाना हो तो बोलो सीखा काम मिटा दो।",
+                ". Muchte chaile bolo shekha kaj muche dao.",
+                ". Mitana ho to bolo seekha kaam mita do."));
+        reply.say(sb.toString());
+        return true;
+    }
+
+    // ---------------- mid-task correction (v4.9.97) ----------------
+
+    private static boolean isStopCorrection(String text) {
+        String s = text.trim().toLowerCase(Locale.ENGLISH);
+        return s.equals("থামো") || s.equals("থাম") || s.equals("stop")
+                || s.equals("thamo") || s.equals("রুকো") || s.equals("ruko")
+                || s.startsWith("থামো ") || s.startsWith("stop ");
+    }
+
+    private static boolean looksLikeCorrection(String text) {
+        String low = text.toLowerCase(Locale.ENGLISH);
+        String[] words = {"ওটা নয়", "ওটা না", "এটা নয়", "এটা না",
+                "নিচেরটা", "নিচের", "উপরেরটা", "উপরের", "পাশেরটা",
+                "ডানদিকের", "বাঁদিকের", "অন্য অ্যাপে", "অন্য অ্যাপ",
+                "ভুল হচ্ছে", "ভুল করছো", "দাঁড়াও", "অপেক্ষা করো",
+                "ওইটা", "সেটা নয়", "not that", "the one below",
+                "the one above", "below one", "above one", "other app",
+                "wrong one", "wait wait", "wo nahi", "yeh nahi",
+                "neeche wala", "upar wala", "dusra app", "galat",
+                "ruko ruko", "ota noy", "nicher ta", "nicher-ta",
+                "uper ta", "onno app", "bhul hocche", "darao",
+                "वो नहीं", "ये नहीं", "नीचे वाला", "ऊपर वाला",
+                "दूसरा ऐप", "गलत", "रुको"};
+        for (String w : words) {
+            if (text.contains(w) || low.contains(w)) return true;
+        }
+        return false;
+    }
+
+    /** His correction while the agent runs: interrupt the plan, the
+     * loop replans with his words before the next tap. Returns
+     * true when consumed. Stop words also land here so they work
+     * even before the general stop branch. */
+    public static boolean handleCorrection(Context ctx, String text,
+            int lang, int style, CommandEngine.Reply reply) {
+        if (!active || text == null || text.trim().isEmpty()) return false;
+        if (!isStopCorrection(text) && !looksLikeCorrection(text)) {
+            return false;
+        }
+        correction = text.trim();
+        diag(ctx, "correction received: " + correction);
+        if (!isStopCorrection(text)) {
+            reply.say(CommandEngine.locStyle(style,
+                    "Okay, heard you - doing it that way.",
+                    "ঠিক আছে, শুনলাম — ওভাবেই করছি।",
+                    "ठीक है, सुन लिया — वैसे ही कर रहा हूँ।",
+                    "Thik ache, shunlam - obhabei korchi.",
+                    "Theek hai, sun liya - waise hi kar raha hoon."));
+        }
+        return true;
     }
 
     // ---------------- safety ----------------
