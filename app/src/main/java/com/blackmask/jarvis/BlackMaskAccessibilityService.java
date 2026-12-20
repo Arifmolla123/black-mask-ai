@@ -1658,30 +1658,28 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
 
         if (locPhase == 1 && !locQsTapped) {
             AccessibilityNodeInfo tile = findStrictTile(root, LOCATION_LABELS, 3);
-            if (tile != null && tileState(tile) == (wantOn ? 1 : 0)) {
-                // Tile already shows desired state: never tap it.
-                locQsTapped = true;
-                locRoute = "tile already correct - not tapped";
-                locBusyUntil = now + 1500;
-                handler.postDelayed(() -> {
-                    locBusyUntil = 0;
-                    if (isLocationOnNow() == wantOn) locSuccess(wantOn);
-                    else nextLocRoute(wantOn);
-                }, 1300);
-                return;
-            }
-            if (tile != null) {
+            // System provider state is authority (v4.9.93): tile
+            // appearance never overrides it; handleLocationJob only
+            // reaches here while isLocationOnNow() != wantOn.
+            if (tile != null && isLocationOnNow() != wantOn) {
                 locQsTapped = true;
                 locRoute = "quick-settings tile";
                 Rect r = new Rect();
                 tile.getBoundsInScreen(r);
-                locBusyUntil = now + 2200;
+                locBusyUntil = now + 3800;
                 tapAt(r.centerX(), r.centerY());
                 handler.postDelayed(() -> {
                     locBusyUntil = 0;
                     if (isLocationOnNow() == wantOn) locSuccess(wantOn);
-                    else nextLocRoute(wantOn);
-                }, 2000);
+                    else {
+                        // Still wrong after settle: tap back once to
+                        // restore (stale reading toggled it wrong),
+                        // then next route.
+                        tapAt(r.centerX(), r.centerY());
+                        locRoute = "qs tile verify wrong - tapped back";
+                        handler.postDelayed(() -> nextLocRoute(wantOn), 1200);
+                    }
+                }, 3500);
                 return;
             }
             // Tile may sit on the second QS page: one swipe left.
@@ -1957,7 +1955,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
             if (hay.contains(", off") || hay.endsWith(" off")
                     || hay.contains(" বন্ধ") || hay.contains(" बंद")
                     || hay.contains(": off")) return 0;
-            if (n.isSelected()) return 1;
+            // isSelected() is focus/selection on OEM QS tiles, NOT
+            // the on/off state - trusting it inverted readings
+            // (v4.9.93, aeroplane mode turned ON by the job).
         } catch (Exception ignored) {}
         return -1;
     }
@@ -2031,12 +2031,21 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                         findStrictTile(root, netLabels(r), r);
                 if (tile == null) continue;
                 final int radio = r;
-                int shown = tileState(tile);
-                if (shown == radioWant(r)) {
-                    // Tile already shows desired state while system
-                    // reading disagrees: NEVER tap (inversion).
+                // SYSTEM VALUE IS AUTHORITY (v4.9.93): aeroplane
+                // tile tapped ONLY if AIRPLANE_MODE_ON==1 right now;
+                // if 0, never tap - tile appearance (checked/
+                // selected semantics invert on some OEMs) never
+                // overrides the system setting. Fresh recheck at
+                // tap moment, not the job-start snapshot.
+                if (!netNeeds(r)) continue;
+                long lastTap = getSharedPreferences("jarvis", MODE_PRIVATE)
+                        .getLong("net_tap_" + r + "_at", 0);
+                if (System.currentTimeMillis() - lastTap < 20_000L) {
+                    // Double-trigger / stale reading guard: a second
+                    // tap seconds later is how aeroplane mode got
+                    // turned back ON.
                     netQsTried[r] = true;
-                    netSkip[r] = "tile already correct - not tapped";
+                    netSkip[r] = "recently tapped - not tapped again";
                     continue;
                 }
                 boolean panelOnly = radio == 1 && (netLastLabel.equals("internet")
@@ -2044,6 +2053,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 if (!panelOnly) netQsTried[r] = true;
                 Rect rect = new Rect(); tile.getBoundsInScreen(rect);
                 final int preState = radioState(r);
+                getSharedPreferences("jarvis", MODE_PRIVATE).edit()
+                        .putLong("net_tap_" + r + "_at",
+                                System.currentTimeMillis()).apply();
                 netTaps++;
                 netBusyUntil = now + 2200;
                 tapAt(rect.centerX(), rect.centerY());
@@ -2060,13 +2072,18 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                             netBusyUntil = netSince + 3500;
                             handler.postDelayed(() -> netBusyUntil = 0, 3500);
                         }
-                    } else if (preState == radioWant(radio)
-                            && post != -1 && post != radioWant(radio)
+                    } else if (!panelOnly && post != -1
+                            && post != radioWant(radio)
                             && netTaps < 6) {
-                        // Went the wrong way: tap back once, stop.
+                        // Verify failed: state is still/again wrong
+                        // after our tap (stale reading toggled it the
+                        // wrong way, e.g. aeroplane OFF -> ON). Tap
+                        // back ONCE to restore, then stop this radio.
                         netTaps++;
                         tapAt(rect.centerX(), rect.centerY());
-                        netSkip[radio] = "went wrong way - tapped back";
+                        netSkip[radio] = "verify " + stateWord(preState)
+                                + " -> " + stateWord(post)
+                                + " wrong - tapped back";
                     }
                 }, 2000);
                 return;
@@ -2120,6 +2137,10 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 handler.postDelayed(() -> netBusyUntil = 0, 1800);
                 return;
             }
+            if (!netNeeds(radio)) {
+                netSeq++; netSeqOpened = false; netSince = now;
+                return;
+            }
             AccessibilityNodeInfo sw = findSwitchNearAny(root, netLabels(radio));
             if (sw != null) {
                 Rect rect = new Rect(); sw.getBoundsInScreen(rect);
@@ -2145,10 +2166,18 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                     netTaps++;
                     sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 }
+                final Rect swRect = new Rect(rect);
                 netBusyUntil = now + 2200;
                 handler.postDelayed(() -> {
                     netBusyUntil = 0;
-                    if (!netNeeds(radio)) netRoute[radio] = "settings switch";
+                    if (!netNeeds(radio)) {
+                        netRoute[radio] = "settings switch";
+                    } else if (radioState(radio) != -1 && netTaps < 6) {
+                        // Wrong way / stale reading: tap back once.
+                        netTaps++;
+                        tapAt(swRect.centerX(), swRect.centerY());
+                        netSkip[radio] = "switch verify wrong - tapped back";
+                    }
                     netSeq++; netSeqOpened = false; netSince = SystemClock.uptimeMillis();
                 }, 2000);
                 return;
