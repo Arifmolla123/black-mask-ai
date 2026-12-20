@@ -59,7 +59,21 @@ public class DangerAlarm {
     public static boolean isAntiTheftMode() { return antiTheftMode; }
 
     public static synchronized void start(Context ctx) {
+        // Normal alarm/timer/ring: NEVER anti-theft mode (v4.9.93 -
+        // a leaked antiTheftMode made a normal alarm behave like a
+        // thief siren: volume/power could not stop it).
+        antiTheftMode = false;
         startInternal(ctx, false);
+    }
+
+    /** Normal (non-anti-theft) siren sounding right now - a wake
+     *  alarm, timer or find-my-phone ring the owner set himself.
+     *  While this is true the anti-theft gate must stay out of the
+     *  way (v4.9.93): Arif pressing power/volume to deal with his
+     *  own alarm brought the anti-theft PIN lock screen and thief
+     *  triggers - "উল্টোপাল্টা কাজ হচ্ছে". */
+    public static boolean isNormalAlarmActive() {
+        return playing && !antiTheftMode;
     }
 
     /** Wrong anti-theft PIN: same unified siren, thief-proof stop. */

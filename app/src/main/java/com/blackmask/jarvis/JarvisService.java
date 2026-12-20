@@ -1020,7 +1020,25 @@ public class JarvisService extends Service {
                     CommandEngine.liveToolCallInProgress = true;
                     try {
                         if (CommandEngine.handle(JarvisService.this, "\u0001VOICE:" + cmd, quiet)) {
-                            return out.isEmpty() ? "done" : out.get(0);
+                            String result = out.isEmpty() ? "done" : out.get(0);
+                            // ONE VOICE (v4.9.93, Arif: alarm/memory
+                            // set confirmation came in "অন্য ভয়েসের
+                            // মেয়ে"): the Live model (Aoede) relaying
+                            // the result is a DIFFERENT female voice
+                            // from the pinned local one. For alarm/
+                            // reminder/memory confirmations the app
+                            // speaks itself via pinned-voice TTS
+                            // (speak() pauses Live first) and the
+                            // model must say nothing.
+                            if (isAlarmMemoryCmd(cmd, JarvisService.this) && !out.isEmpty()) {
+                                sendLog("BLACK MASK", result);
+                                speak(result);
+                                return "The app already spoke this "
+                                        + "confirmation itself in its own "
+                                        + "voice. Say NOTHING about it, "
+                                        + "do not repeat it.";
+                            }
+                            return result;
                         }
                     } finally {
                         CommandEngine.liveToolCallInProgress = false;
@@ -1032,6 +1050,32 @@ public class JarvisService extends Service {
             }
         });
         liveVoice.start(key.trim());
+    }
+
+    /** Alarm/reminder/memory command? Its confirmation must be
+     *  spoken by the app's pinned voice, never relayed by Live. */
+    private static boolean isAlarmMemoryCmd(String cmd, Context ctx) {
+        if (cmd == null) return false;
+        String c = cmd.toLowerCase(java.util.Locale.ENGLISH);
+        String[] keys = {"মনে করিয়ে", "মনে রাখো", "মনে রেখো", "অ্যালার্ম",
+                "এলার্ম", "আলার্ম", "জাগিয়ে", "ভুলে যাও", "মেমোরি",
+                "remind", "alarm", "remember", "forget", "snooze",
+                "याद दिला", "याद रख", "अलार्म", "एलार्म", "भूल जाओ",
+                "mone rakho", "mone koriye", "jagiye", "আরো ৫ মিনিট",
+                "আরও ৫ মিনিট", "বাতিল করো"};
+        for (String k : keys) if (c.contains(k)) return true;
+        // His yes/no answer to the reminder readback question -
+        // only while a reminder confirmation is actually pending,
+        // so email/doctor yes-no flows keep their Live relay.
+        String t = c.trim();
+        boolean yesNo = t.equals("হ্যাঁ") || t.equals("না")
+                || t.equals("ঠিক আছে") || t.equals("yes")
+                || t.equals("no") || t.equals("हाँ") || t.equals("नहीं");
+        if (!yesNo) return false;
+        try {
+            return ctx.getSharedPreferences("context", MODE_PRIVATE)
+                    .getLong("pr_when", 0) > 0;
+        } catch (Exception e) { return false; }
     }
 
     private void stopLive() {

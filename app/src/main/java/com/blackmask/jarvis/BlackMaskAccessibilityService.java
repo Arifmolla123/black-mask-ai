@@ -95,6 +95,9 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
         // power + volume down for the force restart. Fire the alert
         // NOW, before the restart - location SMS + loud ring + lock.
         SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
+        // Holding volume-down to silence his OWN normal alarm is not
+        // a force-restart attempt (v4.9.93).
+        if (ownAlarmGuard("volume hold")) return;
         if (p.getBoolean("antitheft_on", false)
                 && !p.getString("antitheft_pin", "").isEmpty()) {
             // Thief photo (v4.9.88): force-restart combo held - snap
@@ -336,8 +339,33 @@ public class BlackMaskAccessibilityService extends AccessibilityService {
                 || s.startsWith("com.hihonor.");
     }
 
+    /** Own normal alarm/reminder sounding (or fired in the last
+     *  90s): the owner is dealing with HIS alarm - power/volume
+     *  presses then are not a thief (v4.9.93). Suppress the gate,
+     *  thief photo, network job and volume-hold alert; log once. */
+    private long lastSuppressLog = 0;
+    private boolean ownAlarmGuard(String what) {
+        boolean active = DangerAlarm.isNormalAlarmActive()
+                || ReminderAlert.isSpeaking();
+        if (!active) {
+            long fired = getSharedPreferences("context", MODE_PRIVATE)
+                    .getLong("reminder_fired_at", 0);
+            active = fired > 0
+                    && System.currentTimeMillis() - fired < 90_000L
+                    && !DangerAlarm.isAntiTheftMode();
+        }
+        if (active && System.currentTimeMillis() - lastSuppressLog > 60_000L) {
+            lastSuppressLog = System.currentTimeMillis();
+            CommandEngine.diagReminder(this,
+                    "anti-theft gate suppressed during own alarm ("
+                    + what + ") - normal alarm, no lock screen");
+        }
+        return active;
+    }
+
     private void checkPowerMenu(AccessibilityEvent event) {
         try {
+            if (ownAlarmGuard("power menu")) return;
             SharedPreferences p = getSharedPreferences("jarvis", MODE_PRIVATE);
             if (!p.getBoolean("antitheft_on", false)) return;
             if (p.getString("antitheft_pin", "").isEmpty()) return;
